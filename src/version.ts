@@ -4,7 +4,7 @@
  * Last deploy trigger: 2026-04-20-v2
  */
 
-export const APP_VERSION = '6.44.10';
+export const APP_VERSION = '6.44.11';
 
 export interface ChangelogEntry {
   version: string;
@@ -13,6 +13,13 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '6.44.11',
+    date: '2026-11-22',
+    changes: [
+      '⏳ קידום אוטומטי מהמתנה בסיום הצבעת הקבועים',
+    ],
+  },
   {
     version: '6.44.10',
     date: '2026-11-22',
