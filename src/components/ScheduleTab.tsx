@@ -4139,6 +4139,7 @@ function EditPollModal(props: EditPollModalProps) {
     });
   };
   const [submitting, setSubmitting] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
 
   // Group-level location presets (managed in Settings → Locations) — show
   // them as one-click chips so editing matches the CreatePollModal flow
@@ -4255,16 +4256,23 @@ function EditPollModal(props: EditPollModalProps) {
 
   const handleSubmit = async () => {
     if (submitting) return;
+    setModalError(null);
     if (!Number.isFinite(target) || target < 2) {
-      onError(t('schedule.errorMinTarget'));
+      const err = t('schedule.errorMinTarget');
+      setModalError(err);
+      onError(err);
       return;
     }
     if (!Number.isFinite(expansionDelay) || expansionDelay < 0) {
-      onError(t('schedule.errorGeneric'));
+      const err = t('schedule.errorGeneric');
+      setModalError(err);
+      onError(err);
       return;
     }
     if (!Number.isFinite(maybeHold) || maybeHold < 0) {
-      onError(t('schedule.errorGeneric'));
+      const err = t('schedule.errorGeneric');
+      setModalError(err);
+      onError(err);
       return;
     }
     setSubmitting(true);
@@ -4294,7 +4302,9 @@ function EditPollModal(props: EditPollModalProps) {
       onSuccess(t('schedule.editPollSaved'));
       onClose();
     } catch (e) {
-      onError(handleRpcError(e));
+      const err = handleRpcError(e);
+      setModalError(err);
+      onError(err);
     } finally {
       setSubmitting(false);
     }
@@ -4636,6 +4646,21 @@ function EditPollModal(props: EditPollModalProps) {
             disabled={submitting}
           />
         </div>
+
+        {modalError && (
+          <div style={{
+            marginBottom: 14,
+            padding: '8px 12px',
+            borderRadius: 6,
+            background: 'rgba(239, 68, 68, 0.15)',
+            border: '1px solid rgba(239, 68, 68, 0.35)',
+            color: '#ef4444',
+            fontSize: 13,
+            lineHeight: 1.4,
+          }}>
+            {modalError}
+          </div>
+        )}
 
         <div className="actions" style={{ justifyContent: 'flex-end' }}>
           <button className="btn btn-secondary btn-sm" onClick={onClose} disabled={submitting}>

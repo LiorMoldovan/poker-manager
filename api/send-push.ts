@@ -320,7 +320,7 @@ export default async function handler(req: Request): Promise<Response> {
     });
     const invalidEndpoints = subs.filter(sub => !validSubs.includes(sub)).map(s => s.endpoint);
 
-    const payload = JSON.stringify({ title, body, url: notifUrl || '/', tag: `poker-${Date.now()}` });
+    const payload = JSON.stringify({ title, body, url: notifUrl || '/', tag: `poker-${Date.now()}-${Math.random().toString(36).slice(2, 6)}` });
     let sent = 0;
     const gone: string[] = [...invalidEndpoints];
     const details: SubDetail[] = [];
