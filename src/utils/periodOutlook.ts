@@ -127,17 +127,18 @@ export interface PeriodOutlookData {
   isLiveMonth: boolean;
 }
 
-const LRM = '\u200E';
+const LRI = '\u2066';
+const PDI = '\u2069';
 
 function fmtSignedShekel(n: number): string {
   const rounded = Math.round(n);
   const abs = Math.abs(rounded).toLocaleString('he-IL');
-  return `${LRM}${rounded >= 0 ? '+' : '-'}₪${abs}`;
+  return `${LRI}${rounded >= 0 ? '+' : '-'}₪${abs}${PDI}`;
 }
 
 function fmtShekel(n: number): string {
   const abs = Math.abs(Math.round(n)).toLocaleString('he-IL');
-  return `${LRM}₪${abs}`;
+  return `${LRI}₪${abs}${PDI}`;
 }
 
 function getGameDate(g: Game): Date {
@@ -1172,7 +1173,7 @@ export function computePeriodOutlook(
     }
 
     consolidatedMilestones.sort((a, b) => b.priority - a.priority);
-    const topMilestones = consolidatedMilestones.slice(0, 8);
+    const topMilestones = consolidatedMilestones.slice(0, 4);
 
     // ─── 5. Personal Focus for Logged-In Viewer ───
     let personal: PersonalOutlookSummary | null = null;
@@ -1289,7 +1290,7 @@ export function computePeriodOutlook(
           bestHistoricalMonthProfit: bestHistMonth,
           targetMonthAvgProfit,
           targetMonthGamesCount,
-          missions: missions.slice(0, 3),
+          missions: missions.slice(0, 2),
         };
       }
     }

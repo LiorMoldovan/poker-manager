@@ -4,7 +4,7 @@
  * Last deploy trigger: 2026-04-20-v2
  */
 
-export const APP_VERSION = '6.44.14';
+export const APP_VERSION = '6.44.15';
 
 export interface ChangelogEntry {
   version: string;
@@ -13,6 +13,16 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '6.44.15',
+    date: '2026-11-29',
+    changes: [
+      '🔤 פונט עבה וקריא יותר בסיכום ובטיזר החודש',
+      '🏷️ הפרדת סטיקרים לשורה נפרדת ללא התנגשות עם כותרות',
+      '↔️ קיבוע כיוון סימני פלוס ושקל בבידוד דו-כיווני מלא',
+      '✂️ צמצום מספר הכרטיסיות לקריאה מהירה ללא גלילה ארוכה',
+    ],
+  },
   {
     version: '6.44.14',
     date: '2026-11-29',

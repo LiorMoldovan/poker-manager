@@ -766,29 +766,28 @@ export const PeriodRecapModal = ({
                       {rec.icon}
                     </span>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.3rem' }}>
-                        <span style={{ fontSize: '0.82rem', fontWeight: 800, color: '#f8fafc', flex: 1, minWidth: 0 }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '0.22rem' }}>
+                        <span style={{ fontSize: '0.9rem', fontWeight: 800, color: '#f8fafc', lineHeight: 1.3 }}>
                           {rec.title}
                         </span>
                         {rec.badge && (
                           <span
                             style={{
-                              fontSize: '0.64rem',
+                              fontSize: '0.7rem',
                               fontWeight: 700,
-                              padding: '0.08rem 0.45rem',
+                              padding: '0.08rem 0.5rem',
                               borderRadius: '999px',
                               background: 'rgba(234, 179, 8, 0.18)',
                               color: '#fef08a',
                               border: '1px solid rgba(234, 179, 8, 0.35)',
                               whiteSpace: 'nowrap',
-                              flexShrink: 0,
                             }}
                           >
                             {rec.badge}
                           </span>
                         )}
                       </div>
-                      <div style={{ fontSize: '0.78rem', fontWeight: 500, color: '#e2e8f0', lineHeight: 1.55, marginTop: '0.18rem' }}>
+                      <div style={{ fontSize: '0.86rem', fontWeight: 600, color: '#f1f5f9', lineHeight: 1.55, marginTop: '0.28rem' }}>
                         {rec.description}
                       </div>
                     </div>
@@ -868,19 +867,18 @@ export const PeriodRecapModal = ({
                       {st.icon}
                     </span>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.3rem' }}>
-                        <span style={{ fontSize: '0.82rem', fontWeight: 800, color: '#f8fafc', flex: 1, minWidth: 0 }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '0.22rem' }}>
+                        <span style={{ fontSize: '0.9rem', fontWeight: 800, color: '#f8fafc', lineHeight: 1.3 }}>
                           {st.title}
                         </span>
                         {st.badge && (
                           <span
                             style={{
-                              fontSize: '0.64rem',
+                              fontSize: '0.7rem',
                               fontWeight: 700,
-                              padding: '0.08rem 0.45rem',
+                              padding: '0.08rem 0.5rem',
                               borderRadius: '999px',
                               whiteSpace: 'nowrap',
-                              flexShrink: 0,
                               background:
                                 st.badgeVariant === 'green'
                                   ? 'rgba(16, 185, 129, 0.18)'
@@ -908,7 +906,7 @@ export const PeriodRecapModal = ({
                           </span>
                         )}
                       </div>
-                      <div style={{ fontSize: '0.78rem', fontWeight: 500, color: '#e2e8f0', lineHeight: 1.55, marginTop: '0.18rem' }}>
+                      <div style={{ fontSize: '0.86rem', fontWeight: 600, color: '#f1f5f9', lineHeight: 1.55, marginTop: '0.28rem' }}>
                         {st.description}
                       </div>
                     </div>
@@ -1015,9 +1013,9 @@ export const PeriodRecapModal = ({
                     background: 'rgba(15, 23, 42, 0.7)',
                     border: '1px solid rgba(255, 255, 255, 0.08)',
                     borderRadius: '12px',
-                    padding: '0.75rem 0.9rem',
-                    fontSize: '0.82rem',
-                    fontWeight: 500,
+                    padding: '0.8rem 0.95rem',
+                    fontSize: '0.88rem',
+                    fontWeight: 600,
                     color: '#f8fafc',
                     lineHeight: 1.65,
                     whiteSpace: 'pre-line',

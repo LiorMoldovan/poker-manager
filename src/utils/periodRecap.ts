@@ -8,12 +8,13 @@ export const HEBREW_MONTHS = [
   'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר',
 ];
 
-const LRM = '\u200E';
+const LRI = '\u2066';
+const PDI = '\u2069';
 const fmtSignedShekel = (n: number): string => {
   const r = Math.round(n);
-  return `${LRM}${r >= 0 ? '+' : '-'}₪${Math.abs(r).toLocaleString('he-IL')}`;
+  return `${LRI}${r >= 0 ? '+' : '-'}₪${Math.abs(r).toLocaleString('he-IL')}${PDI}`;
 };
-const fmtShekel = (n: number): string => `${LRM}₪${Math.round(n).toLocaleString('he-IL')}`;
+const fmtShekel = (n: number): string => `${LRI}₪${Math.round(n).toLocaleString('he-IL')}${PDI}`;
 
 export interface RecapPlayerEntry {
   playerId: string;
