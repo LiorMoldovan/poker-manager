@@ -2768,20 +2768,19 @@ function LeaderboardCard({
             border: '1px solid rgba(59, 130, 246, 0.35)',
             background: 'rgba(59, 130, 246, 0.12)',
             color: '#60a5fa',
-            fontSize: '0.69rem',
+            fontSize: '0.73rem',
             fontWeight: 700,
             cursor: 'pointer',
             fontFamily: 'inherit',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            gap: '0.28rem',
+            gap: '0.3rem',
             whiteSpace: 'nowrap',
-            overflow: 'hidden',
           }}
         >
           <span style={{ flexShrink: 0 }}>🎬</span>
-          <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>סיכום חודש {latestCompletedMonth.label}</span>
+          <span>סיכום {latestCompletedMonth.label.split(' ')[0]}</span>
         </button>
       )}
       {hasOutlookBtn && targetOutlookMonth && onOpenNextMonthOutlook && (
@@ -2799,20 +2798,19 @@ function LeaderboardCard({
             border: '1px solid rgba(59, 130, 246, 0.35)',
             background: 'rgba(59, 130, 246, 0.12)',
             color: '#60a5fa',
-            fontSize: '0.69rem',
+            fontSize: '0.73rem',
             fontWeight: 700,
             cursor: 'pointer',
             fontFamily: 'inherit',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            gap: '0.28rem',
+            gap: '0.3rem',
             whiteSpace: 'nowrap',
-            overflow: 'hidden',
           }}
         >
           <span style={{ flexShrink: 0 }}>{targetOutlookMonth.isFinale ? '🏆' : '🔭'}</span>
-          <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{targetOutlookMonth.inProgress ? `מצב החודש ${targetOutlookMonth.label}` : `לקראת חודש ${targetOutlookMonth.label}`}</span>
+          <span>{targetOutlookMonth.inProgress ? `מצב ${targetOutlookMonth.monthName}` : `לקראת ${targetOutlookMonth.monthName}`}</span>
         </button>
       )}
     </div>
