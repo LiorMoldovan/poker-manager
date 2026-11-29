@@ -661,14 +661,91 @@ export function computePeriodOutlook(
     };
     battles.sort((a, b) => getBattleScore(b) - getBattleScore(a));
 
-    const finalBattles: OutlookBattle[] = [];
+    const rawBattles: OutlookBattle[] = [];
     const pairSeen = new Set<string>();
     for (const b of battles) {
       const pairKey = `${b.chaserId}_${b.targetId}`;
       if (pairSeen.has(pairKey) && b.chaserId !== b.targetId) continue;
       pairSeen.add(pairKey);
-      finalBattles.push(b);
-      if (finalBattles.length >= 8) break;
+      rawBattles.push(b);
+      if (rawBattles.length >= 8) break;
+    }
+
+    // Consolidate UI battle cards into concise grouped paragraphs (Podium/Top-3, Other rank battles, Qualification)
+    const finalBattles: OutlookBattle[] = [];
+    const podiumGroup = rawBattles.filter(
+      b => !b.id.startsWith('qualify_') && !b.id.startsWith('green_') && b.targetRank <= 3
+    );
+    if (podiumGroup.length > 0) {
+      const lines = podiumGroup.slice(0, 4).map(b =>
+        `${b.chaserName} מול ${b.targetName} (פער ${fmtShekel(b.gap)} על #${b.targetRank} ב${b.tableLabel})`
+      );
+      finalBattles.push({
+        id: 'podium_battles_group',
+        icon: '🏆',
+        tableScope: podiumGroup[0].tableScope,
+        tableLabel: 'צמרת ופודיום',
+        title: 'מאבקי הפודיום והצמרת',
+        badge: `${podiumGroup.length} קרבות צמרת`,
+        badgeVariant: 'amber',
+        chaserId: podiumGroup[0].chaserId,
+        chaserName: podiumGroup[0].chaserName,
+        targetId: podiumGroup[0].targetId,
+        targetName: podiumGroup[0].targetName,
+        gap: podiumGroup[0].gap,
+        targetRank: podiumGroup[0].targetRank,
+        description: lines.join(' • '),
+      });
+    }
+
+    const otherGroup = rawBattles.filter(
+      b => !b.id.startsWith('qualify_') && (b.id.startsWith('green_') || b.targetRank >= 4)
+    );
+    if (otherGroup.length > 0) {
+      const lines = otherGroup.slice(0, 4).map(b =>
+        b.id.startsWith('green_')
+          ? `${b.chaserName} רחוק ${fmtShekel(b.gap)} ממאזן ירוק (${b.tableLabel})`
+          : `${b.chaserName} מול ${b.targetName} (פער ${fmtShekel(b.gap)} על #${b.targetRank} ב${b.tableLabel})`
+      );
+      finalBattles.push({
+        id: 'other_battles_group',
+        icon: '⚔️',
+        tableScope: otherGroup[0].tableScope,
+        tableLabel: 'דירוג',
+        title: 'שאר מאבקי המיקום',
+        badge: `${otherGroup.length} מאבקים`,
+        badgeVariant: 'blue',
+        chaserId: otherGroup[0].chaserId,
+        chaserName: otherGroup[0].chaserName,
+        targetId: otherGroup[0].targetId,
+        targetName: otherGroup[0].targetName,
+        gap: otherGroup[0].gap,
+        targetRank: otherGroup[0].targetRank,
+        description: lines.join(' • '),
+      });
+    }
+
+    const qualifyGroup = rawBattles.filter(b => b.id.startsWith('qualify_'));
+    if (qualifyGroup.length > 0) {
+      const lines = qualifyGroup.slice(0, 3).map(b =>
+        `${b.chaserName} (${b.badge} לכניסה ל-#${b.targetRank} ב${b.tableLabel})`
+      );
+      finalBattles.push({
+        id: 'qualify_battles_group',
+        icon: '🎟️',
+        tableScope: qualifyGroup[0].tableScope,
+        tableLabel: 'סף פעילות',
+        title: 'על סף כניסה לטבלאות',
+        badge: `${qualifyGroup.length} מועמדים`,
+        badgeVariant: 'purple',
+        chaserId: qualifyGroup[0].chaserId,
+        chaserName: qualifyGroup[0].chaserName,
+        targetId: qualifyGroup[0].targetId,
+        targetName: qualifyGroup[0].targetName,
+        gap: qualifyGroup[0].gap,
+        targetRank: qualifyGroup[0].targetRank,
+        description: lines.join(' • '),
+      });
     }
 
     // ─── 3. Historical Monthly Records & Benchmarks ───
@@ -1236,7 +1313,7 @@ export function computePeriodOutlook(
       );
     }
 
-    const battlesLines = finalBattles.map(b => `- ${b.icon} ${b.title} [${b.badge}]: ${b.description}`);
+    const battlesLines = rawBattles.map(b => `- ${b.icon} ${b.title} [${b.badge}]: ${b.description}`);
     const milestonesLines = topMilestones.map(m => `- ${m.icon} ${m.title} [${m.badge}]: ${m.description}`);
     const finaleLines = finaleSpotlights.map(f => `- 🏆 ${f.title}: ${f.headlineBattle}`);
     const monthSoFarLines = isLiveMonth
@@ -1264,9 +1341,9 @@ export function computePeriodOutlook(
       isHalfFinale,
       isYearFinale,
       finaleTitle: isYearFinale
-        ? `🏆 ספיישל נעילת עונת ${year} ו${halfLabel}`
+        ? `🏆 נעילת עונת ${year} ו${halfLabel}`
         : isHalfFinale
-          ? `🏆 ספיישל נעילת ${halfLabel}`
+          ? `🏆 נעילת ${halfLabel}`
           : undefined,
       finaleSubtitle: isYearFinale
         ? `חודש ההכרעה האחרון של השנה! כל הקופות של ${monthName} יקבעו מי יוכתר לאלוף עונת ${year}, מי יקטוף את תואר ${halfLabel} ומי ייכנס לפודיום.`

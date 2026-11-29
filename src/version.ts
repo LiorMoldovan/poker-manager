@@ -4,7 +4,7 @@
  * Last deploy trigger: 2026-04-20-v2
  */
 
-export const APP_VERSION = '6.44.13';
+export const APP_VERSION = '6.44.14';
 
 export interface ChangelogEntry {
   version: string;
@@ -13,6 +13,15 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '6.44.14',
+    date: '2026-11-29',
+    changes: [
+      '🔤 הגדלת גופן וקריאות בסיכום ובטיזר החודש',
+      '⚔️ איחוד מאבקי הפודיום והמיקום לפסקאות קצרות',
+      '🖼️ תיקון גלישת כותרת בבאנר השיתוף לוואטסאפ',
+    ],
+  },
   {
     version: '6.44.13',
     date: '2026-11-29',

@@ -767,26 +767,28 @@ export const PeriodRecapModal = ({
                     </span>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.3rem' }}>
-                        <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#f8fafc' }}>
+                        <span style={{ fontSize: '0.82rem', fontWeight: 800, color: '#f8fafc', flex: 1, minWidth: 0 }}>
                           {rec.title}
                         </span>
                         {rec.badge && (
                           <span
                             style={{
-                              fontSize: '0.6rem',
+                              fontSize: '0.64rem',
                               fontWeight: 700,
-                              padding: '0.06rem 0.4rem',
+                              padding: '0.08rem 0.45rem',
                               borderRadius: '999px',
                               background: 'rgba(234, 179, 8, 0.18)',
                               color: '#fef08a',
                               border: '1px solid rgba(234, 179, 8, 0.35)',
+                              whiteSpace: 'nowrap',
+                              flexShrink: 0,
                             }}
                           >
                             {rec.badge}
                           </span>
                         )}
                       </div>
-                      <div style={{ fontSize: '0.66rem', color: '#cbd5e1', lineHeight: 1.4, marginTop: '0.12rem' }}>
+                      <div style={{ fontSize: '0.78rem', fontWeight: 500, color: '#e2e8f0', lineHeight: 1.55, marginTop: '0.18rem' }}>
                         {rec.description}
                       </div>
                     </div>
@@ -867,16 +869,18 @@ export const PeriodRecapModal = ({
                     </span>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.3rem' }}>
-                        <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#f8fafc' }}>
+                        <span style={{ fontSize: '0.82rem', fontWeight: 800, color: '#f8fafc', flex: 1, minWidth: 0 }}>
                           {st.title}
                         </span>
                         {st.badge && (
                           <span
                             style={{
-                              fontSize: '0.6rem',
+                              fontSize: '0.64rem',
                               fontWeight: 700,
-                              padding: '0.06rem 0.4rem',
+                              padding: '0.08rem 0.45rem',
                               borderRadius: '999px',
+                              whiteSpace: 'nowrap',
+                              flexShrink: 0,
                               background:
                                 st.badgeVariant === 'green'
                                   ? 'rgba(16, 185, 129, 0.18)'
@@ -904,7 +908,7 @@ export const PeriodRecapModal = ({
                           </span>
                         )}
                       </div>
-                      <div style={{ fontSize: '0.66rem', color: '#cbd5e1', lineHeight: 1.4, marginTop: '0.12rem' }}>
+                      <div style={{ fontSize: '0.78rem', fontWeight: 500, color: '#e2e8f0', lineHeight: 1.55, marginTop: '0.18rem' }}>
                         {st.description}
                       </div>
                     </div>
@@ -1011,10 +1015,11 @@ export const PeriodRecapModal = ({
                     background: 'rgba(15, 23, 42, 0.7)',
                     border: '1px solid rgba(255, 255, 255, 0.08)',
                     borderRadius: '12px',
-                    padding: '0.7rem 0.85rem',
-                    fontSize: '0.74rem',
+                    padding: '0.75rem 0.9rem',
+                    fontSize: '0.82rem',
+                    fontWeight: 500,
                     color: '#f8fafc',
-                    lineHeight: 1.6,
+                    lineHeight: 1.65,
                     whiteSpace: 'pre-line',
                   }}
                 >

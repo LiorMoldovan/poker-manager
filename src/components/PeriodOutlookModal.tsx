@@ -505,12 +505,12 @@ export const PeriodOutlookModal = ({
                     <span style={{ fontSize: '1.05rem', lineHeight: 1.1, flexShrink: 0 }}>{m.icon}</span>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.35rem' }}>
-                        <span style={{ fontSize: '0.73rem', fontWeight: 800, color: '#f8fafc', flex: 1, minWidth: 0 }}>{m.title}</span>
+                        <span style={{ fontSize: '0.82rem', fontWeight: 800, color: '#f8fafc', flex: 1, minWidth: 0 }}>{m.title}</span>
                         <span
                           style={{
-                            fontSize: '0.58rem',
+                            fontSize: '0.64rem',
                             fontWeight: 700,
-                            padding: '0.05rem 0.4rem',
+                            padding: '0.08rem 0.45rem',
                             borderRadius: '999px',
                             background: 'rgba(59, 130, 246, 0.2)',
                             color: '#93c5fd',
@@ -522,7 +522,7 @@ export const PeriodOutlookModal = ({
                           {m.badge}
                         </span>
                       </div>
-                      <div style={{ fontSize: '0.65rem', color: '#cbd5e1', lineHeight: 1.38, marginTop: '0.1rem' }}>
+                      <div style={{ fontSize: '0.78rem', fontWeight: 500, color: '#e2e8f0', lineHeight: 1.5, marginTop: '0.18rem' }}>
                         {m.description}
                       </div>
                     </div>
@@ -550,19 +550,20 @@ export const PeriodOutlookModal = ({
               <div
                 style={{
                   display: 'flex',
-                  alignItems: 'center',
+                  alignItems: 'flex-start',
                   justifyContent: 'space-between',
+                  gap: '0.45rem',
                   borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
-                  paddingBottom: '0.4rem',
+                  paddingBottom: '0.45rem',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                  <span style={{ fontSize: '1.2rem' }}>👑</span>
-                  <div>
-                    <div style={{ fontSize: '0.96rem', fontWeight: 900, color: '#ffffff' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flex: 1, minWidth: 0 }}>
+                  <span style={{ fontSize: '1.2rem', flexShrink: 0 }}>👑</span>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ fontSize: '0.96rem', fontWeight: 900, color: '#ffffff', lineHeight: 1.25 }}>
                       {outlook.title}
                     </div>
-                    <div style={{ fontSize: '0.64rem', color: '#fbbf24' }}>
+                    <div style={{ fontSize: '0.72rem', fontWeight: 600, color: '#fbbf24', marginTop: '0.08rem' }}>
                       {outlook.finaleTitle}
                     </div>
                   </div>
@@ -570,21 +571,22 @@ export const PeriodOutlookModal = ({
 
                 <span
                   style={{
-                    fontSize: '0.68rem',
+                    fontSize: '0.64rem',
                     fontWeight: 800,
-                    padding: '0.15rem 0.55rem',
+                    padding: '0.14rem 0.5rem',
                     borderRadius: '999px',
                     background: 'rgba(245, 158, 11, 0.16)',
                     border: '1px solid rgba(245, 158, 11, 0.4)',
                     color: '#fbbf24',
                     whiteSpace: 'nowrap',
+                    flexShrink: 0,
                   }}
                 >
-                  {outlook.isYearFinale ? 'חודש נעילת עונה' : 'חודש נעילת חציון'}
+                  {outlook.isYearFinale ? 'נעילת עונה' : 'נעילת חציון'}
                 </span>
               </div>
 
-              <div style={{ fontSize: '0.65rem', color: '#e2e8f0', lineHeight: 1.4 }}>
+              <div style={{ fontSize: '0.78rem', fontWeight: 500, color: '#e2e8f0', lineHeight: 1.5 }}>
                 {outlook.finaleSubtitle}
               </div>
 
@@ -659,7 +661,7 @@ export const PeriodOutlookModal = ({
                           borderRadius: '6px',
                           background: isMe ? 'rgba(59, 130, 246, 0.16)' : 'rgba(255, 255, 255, 0.03)',
                           border: isMe ? '1px solid rgba(59, 130, 246, 0.35)' : '1px solid rgba(255, 255, 255, 0.05)',
-                          fontSize: '0.72rem',
+                          fontSize: '0.78rem',
                         }}
                       >
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.38rem', minWidth: 0 }}>
@@ -717,34 +719,36 @@ export const PeriodOutlookModal = ({
             <div
               style={{
                 display: 'flex',
-                alignItems: 'center',
+                alignItems: 'flex-start',
                 justifyContent: 'space-between',
+                gap: '0.45rem',
                 borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
-                paddingBottom: '0.4rem',
+                paddingBottom: '0.45rem',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                <span style={{ fontSize: '1.15rem' }}>⚔️</span>
-                <div>
-                  <div style={{ fontSize: '0.96rem', fontWeight: 900, color: '#ffffff' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flex: 1, minWidth: 0 }}>
+                <span style={{ fontSize: '1.15rem', flexShrink: 0 }}>⚔️</span>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ fontSize: '0.96rem', fontWeight: 900, color: '#ffffff', lineHeight: 1.25 }}>
                     {outlook.title}
                   </div>
-                  <div style={{ fontSize: '0.64rem', color: '#38bdf8' }}>
-                    קרבות דירוג ועקיפות בהישג יד ({outlook.cutoffLabel})
+                  <div style={{ fontSize: '0.72rem', fontWeight: 600, color: '#38bdf8', marginTop: '0.08rem' }}>
+                    קרבות דירוג ועקיפות ({outlook.cutoffLabel})
                   </div>
                 </div>
               </div>
 
               <span
                 style={{
-                  fontSize: '0.68rem',
+                  fontSize: '0.64rem',
                   fontWeight: 800,
-                  padding: '0.15rem 0.55rem',
+                  padding: '0.14rem 0.5rem',
                   borderRadius: '999px',
                   background: 'rgba(56, 189, 248, 0.14)',
                   border: '1px solid rgba(56, 189, 248, 0.35)',
                   color: '#38bdf8',
                   whiteSpace: 'nowrap',
+                  flexShrink: 0,
                 }}
               >
                 מאבקי מיקום
@@ -786,14 +790,14 @@ export const PeriodOutlookModal = ({
                     </span>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.3rem' }}>
-                        <span style={{ fontSize: '0.73rem', fontWeight: 800, color: '#f8fafc', flex: 1, minWidth: 0 }}>
+                        <span style={{ fontSize: '0.82rem', fontWeight: 800, color: '#f8fafc', flex: 1, minWidth: 0 }}>
                           {b.title}
                         </span>
                         <span
                           style={{
-                            fontSize: '0.58rem',
+                            fontSize: '0.64rem',
                             fontWeight: 700,
-                            padding: '0.06rem 0.42rem',
+                            padding: '0.08rem 0.45rem',
                             borderRadius: '999px',
                             whiteSpace: 'nowrap',
                             flexShrink: 0,
@@ -819,7 +823,7 @@ export const PeriodOutlookModal = ({
                           {b.badge}
                         </span>
                       </div>
-                      <div style={{ fontSize: '0.66rem', color: '#cbd5e1', lineHeight: 1.4, marginTop: '0.12rem' }}>
+                      <div style={{ fontSize: '0.78rem', fontWeight: 500, color: '#e2e8f0', lineHeight: 1.55, marginTop: '0.18rem' }}>
                         {b.description}
                       </div>
                     </div>
@@ -846,19 +850,20 @@ export const PeriodOutlookModal = ({
               <div
                 style={{
                   display: 'flex',
-                  alignItems: 'center',
+                  alignItems: 'flex-start',
                   justifyContent: 'space-between',
+                  gap: '0.45rem',
                   borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
-                  paddingBottom: '0.4rem',
+                  paddingBottom: '0.45rem',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                  <span style={{ fontSize: '1.15rem' }}>🚀</span>
-                  <div>
-                    <div style={{ fontSize: '0.95rem', fontWeight: 900, color: '#ffffff' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flex: 1, minWidth: 0 }}>
+                  <span style={{ fontSize: '1.15rem', flexShrink: 0 }}>🚀</span>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ fontSize: '0.96rem', fontWeight: 900, color: '#ffffff', lineHeight: 1.25 }}>
                       {outlook.title}
                     </div>
-                    <div style={{ fontSize: '0.65rem', color: '#34d399' }}>
+                    <div style={{ fontSize: '0.72rem', fontWeight: 600, color: '#34d399', marginTop: '0.08rem' }}>
                       שיאים, רצפים ואבני דרך על הכוונת
                     </div>
                   </div>
@@ -866,13 +871,15 @@ export const PeriodOutlookModal = ({
 
                 <span
                   style={{
-                    fontSize: '0.7rem',
+                    fontSize: '0.64rem',
                     fontWeight: 800,
-                    padding: '0.15rem 0.55rem',
+                    padding: '0.14rem 0.5rem',
                     borderRadius: '999px',
                     background: 'rgba(16, 185, 129, 0.14)',
                     border: '1px solid rgba(16, 185, 129, 0.35)',
                     color: '#34d399',
+                    whiteSpace: 'nowrap',
+                    flexShrink: 0,
                   }}
                 >
                   ראדאר הישגים
@@ -898,14 +905,14 @@ export const PeriodOutlookModal = ({
                     </span>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.3rem' }}>
-                        <span style={{ fontSize: '0.73rem', fontWeight: 800, color: '#f8fafc', flex: 1, minWidth: 0 }}>
+                        <span style={{ fontSize: '0.82rem', fontWeight: 800, color: '#f8fafc', flex: 1, minWidth: 0 }}>
                           {ms.title}
                         </span>
                         <span
                           style={{
-                            fontSize: '0.58rem',
+                            fontSize: '0.64rem',
                             fontWeight: 700,
-                            padding: '0.06rem 0.42rem',
+                            padding: '0.08rem 0.45rem',
                             borderRadius: '999px',
                             whiteSpace: 'nowrap',
                             flexShrink: 0,
@@ -935,7 +942,7 @@ export const PeriodOutlookModal = ({
                           {ms.badge}
                         </span>
                       </div>
-                      <div style={{ fontSize: '0.66rem', color: '#cbd5e1', lineHeight: 1.4, marginTop: '0.12rem' }}>
+                      <div style={{ fontSize: '0.78rem', fontWeight: 500, color: '#e2e8f0', lineHeight: 1.55, marginTop: '0.18rem' }}>
                         {ms.description}
                       </div>
                     </div>
@@ -1005,34 +1012,36 @@ export const PeriodOutlookModal = ({
               <div
                 style={{
                   display: 'flex',
-                  alignItems: 'center',
+                  alignItems: 'flex-start',
                   justifyContent: 'space-between',
+                  gap: '0.45rem',
                   borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
-                  paddingBottom: '0.4rem',
+                  paddingBottom: '0.45rem',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                  <span style={{ fontSize: '1.15rem' }}>🎙️</span>
-                  <div>
-                    <div style={{ fontSize: '0.95rem', fontWeight: 900, color: '#ffffff' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flex: 1, minWidth: 0 }}>
+                  <span style={{ fontSize: '1.15rem', flexShrink: 0 }}>🎙️</span>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ fontSize: '0.96rem', fontWeight: 900, color: '#ffffff', lineHeight: 1.25 }}>
                       {outlook.title}
                     </div>
-                    <div style={{ fontSize: '0.65rem', color: '#c084fc' }}>
+                    <div style={{ fontSize: '0.72rem', fontWeight: 600, color: '#c084fc', marginTop: '0.08rem' }}>
                       תחזית הפרשן — ניתוח המרוץ
                     </div>
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexShrink: 0 }}>
                   <span
                     style={{
-                      fontSize: '0.7rem',
+                      fontSize: '0.64rem',
                       fontWeight: 800,
-                      padding: '0.15rem 0.55rem',
+                      padding: '0.14rem 0.5rem',
                       borderRadius: '999px',
                       background: 'rgba(168, 85, 247, 0.15)',
                       border: '1px solid rgba(168, 85, 247, 0.4)',
                       color: '#d8b4fe',
+                      whiteSpace: 'nowrap',
                     }}
                   >
                     טור פתיחה
@@ -1083,10 +1092,11 @@ export const PeriodOutlookModal = ({
                     background: 'rgba(15, 23, 42, 0.7)',
                     border: '1px solid rgba(255, 255, 255, 0.08)',
                     borderRadius: '12px',
-                    padding: '0.7rem 0.85rem',
-                    fontSize: '0.74rem',
+                    padding: '0.75rem 0.9rem',
+                    fontSize: '0.82rem',
+                    fontWeight: 500,
                     color: '#f8fafc',
-                    lineHeight: 1.6,
+                    lineHeight: 1.65,
                     whiteSpace: 'pre-line',
                   }}
                 >
