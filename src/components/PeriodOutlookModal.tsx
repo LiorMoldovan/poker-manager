@@ -444,8 +444,8 @@ export const PeriodOutlookModal = ({
                   <div style={{ fontSize: '0.58rem', color: '#94a3b8' }}>{outlook.halfLabel}</div>
                   <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#f8fafc', marginTop: '0.05rem' }}>
                     {outlook.personal.halfRank ? `#${outlook.personal.halfRank}` : '—'}{' '}
-                    <span style={{ fontSize: '0.7rem', color: outlook.personal.halfProfit >= 0 ? '#4ade80' : '#f87171', direction: 'ltr', unicodeBidi: 'isolate', display: 'inline-block' }}>
-                      ({outlook.personal.halfProfit >= 0 ? '+' : '-'}₪{Math.abs(outlook.personal.halfProfit).toLocaleString('he-IL')})
+                    <span style={{ fontSize: '0.74rem', color: outlook.personal.halfProfit >= 0 ? '#4ade80' : '#f87171', direction: 'ltr', unicodeBidi: 'isolate', display: 'inline-block' }}>
+                      {outlook.personal.halfProfit >= 0 ? '+' : '-'}₪{Math.abs(outlook.personal.halfProfit).toLocaleString('he-IL')}
                     </span>
                   </div>
                 </div>
@@ -462,8 +462,8 @@ export const PeriodOutlookModal = ({
                   <div style={{ fontSize: '0.58rem', color: '#94a3b8' }}>{outlook.yearLabel}</div>
                   <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#f8fafc', marginTop: '0.05rem' }}>
                     {outlook.personal.yearRank ? `#${outlook.personal.yearRank}` : '—'}{' '}
-                    <span style={{ fontSize: '0.7rem', color: outlook.personal.yearProfit >= 0 ? '#4ade80' : '#f87171', direction: 'ltr', unicodeBidi: 'isolate', display: 'inline-block' }}>
-                      ({outlook.personal.yearProfit >= 0 ? '+' : '-'}₪{Math.abs(outlook.personal.yearProfit).toLocaleString('he-IL')})
+                    <span style={{ fontSize: '0.74rem', color: outlook.personal.yearProfit >= 0 ? '#4ade80' : '#f87171', direction: 'ltr', unicodeBidi: 'isolate', display: 'inline-block' }}>
+                      {outlook.personal.yearProfit >= 0 ? '+' : '-'}₪{Math.abs(outlook.personal.yearProfit).toLocaleString('he-IL')}
                     </span>
                   </div>
                 </div>
@@ -480,8 +480,8 @@ export const PeriodOutlookModal = ({
                   <div style={{ fontSize: '0.58rem', color: '#94a3b8' }}>כל הזמנים</div>
                   <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#f8fafc', marginTop: '0.05rem' }}>
                     {outlook.personal.allTimeRank ? `#${outlook.personal.allTimeRank}` : '—'}{' '}
-                    <span style={{ fontSize: '0.7rem', color: outlook.personal.allTimeProfit >= 0 ? '#4ade80' : '#f87171', direction: 'ltr', unicodeBidi: 'isolate', display: 'inline-block' }}>
-                      ({outlook.personal.allTimeProfit >= 0 ? '+' : '-'}₪{Math.abs(outlook.personal.allTimeProfit).toLocaleString('he-IL')})
+                    <span style={{ fontSize: '0.74rem', color: outlook.personal.allTimeProfit >= 0 ? '#4ade80' : '#f87171', direction: 'ltr', unicodeBidi: 'isolate', display: 'inline-block' }}>
+                      {outlook.personal.allTimeProfit >= 0 ? '+' : '-'}₪{Math.abs(outlook.personal.allTimeProfit).toLocaleString('he-IL')}
                     </span>
                   </div>
                 </div>
