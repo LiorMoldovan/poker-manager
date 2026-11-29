@@ -6186,3 +6186,72 @@ ${buildTraitBlock(recap.allRanked.map(p => p.playerName))}
   return { text: result.text.trim(), model: result.model };
 };
 
+// ─── Period Outlook (Forward-Looking Preview) AI Narrative ───────────────────
+
+export const generatePeriodOutlookAI = async (outlook: {
+  title: string;
+  shortLabel: string;
+  monthName: string;
+  year: number;
+  isHalfFinale: boolean;
+  isYearFinale: boolean;
+  expectedGameNightsCount: number;
+  halfLabel: string;
+  yearLabel: string;
+  aiContextSummary: {
+    regularsLines: string[];
+    battlesLines: string[];
+    milestonesLines: string[];
+    finaleLines: string[];
+    monthSoFarLines?: string[];
+  };
+  allPlayerNames: string[];
+}): Promise<{ text: string; model: string }> => {
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) throw new Error('NO_API_KEY');
+
+  const { regularsLines, battlesLines, milestonesLines, finaleLines, monthSoFarLines } = outlook.aiContextSummary;
+  const isLive = Array.isArray(monthSoFarLines) && monthSoFarLines.length > 0;
+
+  const finaleContext = outlook.isYearFinale
+    ? `אירוע שיא: חודש ${outlook.monthName} הוא חודש נעילת עונת ${outlook.year} ונעילת ${outlook.halfLabel}! בסוף החודש יוכתרו רשמית אלוף העונה ואלוף החציון.`
+    : outlook.isHalfFinale
+      ? `אירוע שיא: חודש ${outlook.monthName} הוא חודש נעילת ${outlook.halfLabel}! בסוף החודש יוכתר רשמית אלוף החציון וייסגר הפודיום.`
+      : `חודש ${outlook.monthName} יוצא לדרך עם כ-${outlook.expectedGameNightsCount} ערבי משחק צפויים ומאבקי מיקום פתוחים.`;
+
+  const prompt = `אתה פרשן הפוקר הבכיר של מועדון חברים ישראלי. כתוב טור פתיחה ותחזית אסטרטגית, שנונה ודרמטית עבור "${outlook.title}" (${outlook.shortLabel}).
+
+${finaleContext}
+${isLive ? `\n⏱️ החודש כבר בעיצומו! כתוב את הטור כפרשנות אמצע-חודש על מה שכבר קרה ועל מה שנשאר — לא כאילו החודש עוד לא התחיל. הטבלאות והפערים שלהלן כבר כוללים את המשחקים ששוחקו החודש. מה קרה החודש עד כה:\n${monthSoFarLines!.join('\n')}\n` : ''}
+
+דגש קריטי: הקוראים כבר רואים מולם את כרטיסי המספרים, פערי העקיפות ורשימת היעדים.
+אל תשחזר רשימת מספרים יבשה — תפקידך להכניס אווירה של מתח חיובי, לנתח את הדינמיקה הפסיכולוגית לקראת החודש הקרוב, מי תחת לחץ בפסגה, מי אורב בעמדת זינוק, ומי חייב קאמבק.
+
+תמונת המצב של שחקני המועדון הקבועים בכניסה לחודש:
+${regularsLines.join('\n')}
+
+${finaleLines.length > 0 ? `מוקדי ההכרעה של נעילת התקופה:\n${finaleLines.join('\n')}\n` : ''}
+${battlesLines.length > 0 ? `קרבות עקיפה ומהפכים על הכוונת:\n${battlesLines.join('\n')}\n` : ''}
+${milestonesLines.length > 0 ? `שיאים ואבני דרך בהישג יד החודש:\n${milestonesLines.join('\n')}\n` : ''}
+${buildTraitBlock(outlook.allPlayerNames)}
+
+הנחיות כתיבה:
+1. התייחסות רחבה ומאוזנת לשחקנים הקבועים — שלב בטבעיות את המובילים, הדולקים אחריהם, ושחקנים שמחפשים מהפך חיובי או שבירת שיא.
+2. שלב קריצה אישית חדה ובטעם טוב גם לליכטר ולאייל (בפרופורציה וללא השתלטות על הטור).
+3. מבנה הטור (2–3 פסקאות קולעות, כ-110–145 מילים סה"כ):
+   - פסקה 1: אווירת הכניסה לחודש ${outlook.monthName}${outlook.isHalfFinale ? ' והמתח של חודש ההכרעה' : ''}, המאבק על הפסגה והלחץ על המובילים.
+   - פסקה 2: הקרבות הצמודים בשיפולי הפודיום, המרדפים בטבלת העונה/כל הזמנים ואבני הדרך האישיות שעל הפרק.
+   - פסקה 3: הימור הפרשן — מי עשוי להפתיע ולגנוב את ההצגה החודש, וטיפ טקטי חד לחבר'ה לפני שהקלפים מחולקים.
+4. סגנון: עברית חיה, קולחת, הומור פוקר חברי, ללא כותרות, ללא מספרי סעיפים וללא כוכביות.`;
+
+  const result = await callWithFallback({
+    prompt,
+    apiKey,
+    maxOutputTokens: 4096,
+    label: `Period Outlook (${outlook.shortLabel})`,
+  });
+
+  return { text: result.text.trim(), model: result.model };
+};
+
+

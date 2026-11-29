@@ -158,6 +158,8 @@ export const PeriodRecapModal = ({
   const handleShareInfographic = async () => {
     if (isSharing) return;
     setIsSharing(true);
+    // Allow React one render frame so any `!isSharing` controls disappear before capture
+    await new Promise(r => setTimeout(r, 60));
     try {
       const files: File[] = [];
 
@@ -522,10 +524,11 @@ export const PeriodRecapModal = ({
                           fontWeight: 800,
                           color: second.profit >= 0 ? '#4ade80' : '#f87171',
                           direction: 'ltr',
+                          unicodeBidi: 'isolate',
                           flexShrink: 0,
                         }}
                       >
-                        {second.profit >= 0 ? '+' : ''}₪{second.profit}
+                        {second.profit >= 0 ? '+' : '-'}₪{Math.abs(second.profit).toLocaleString('he-IL')}
                       </div>
                     </div>
                   )}
@@ -568,10 +571,11 @@ export const PeriodRecapModal = ({
                           fontWeight: 800,
                           color: third.profit >= 0 ? '#4ade80' : '#f87171',
                           direction: 'ltr',
+                          unicodeBidi: 'isolate',
                           flexShrink: 0,
                         }}
                       >
-                        {third.profit >= 0 ? '+' : ''}₪{third.profit}
+                        {third.profit >= 0 ? '+' : '-'}₪{Math.abs(third.profit).toLocaleString('he-IL')}
                       </div>
                     </div>
                   )}
@@ -645,6 +649,7 @@ export const PeriodRecapModal = ({
                         style={{
                           color: p.profit >= 0 ? '#4ade80' : '#f87171',
                           direction: 'ltr',
+                          unicodeBidi: 'isolate',
                           fontWeight: 700,
                           fontSize: '0.72rem',
                           flexShrink: 0,
@@ -653,7 +658,7 @@ export const PeriodRecapModal = ({
                           borderRadius: '4px',
                         }}
                       >
-                        {p.profit >= 0 ? '+' : ''}₪{p.profit}
+                        {p.profit >= 0 ? '+' : '-'}₪{Math.abs(p.profit).toLocaleString('he-IL')}
                       </span>
                     </div>
                   ))}
@@ -1199,10 +1204,11 @@ export const PeriodRecapModal = ({
                         style={{
                           color: p.profit >= 0 ? '#4ade80' : '#f87171',
                           direction: 'ltr',
+                          unicodeBidi: 'isolate',
                           fontWeight: 800,
                         }}
                       >
-                        {p.profit >= 0 ? '+' : ''}₪{p.profit}
+                        {p.profit >= 0 ? '+' : '-'}₪{Math.abs(p.profit).toLocaleString('he-IL')}
                       </span>
                     </div>
                   ))}
@@ -1241,10 +1247,11 @@ export const PeriodRecapModal = ({
                           style={{
                             color: p.profit >= 0 ? '#4ade80' : '#f87171',
                             direction: 'ltr',
+                            unicodeBidi: 'isolate',
                             fontWeight: 700,
                           }}
                         >
-                          {p.profit >= 0 ? '+' : ''}₪{p.profit}
+                          {p.profit >= 0 ? '+' : '-'}₪{Math.abs(p.profit).toLocaleString('he-IL')}
                         </span>
                       </div>
                     ))}

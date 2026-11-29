@@ -1,5 +1,7 @@
-import { getAllPlayers, getAllGames, getPlayerStats, saveGraphInsights, saveChronicleProfiles } from '../database/storage';
-import { generateGraphInsights, generatePlayerChronicle, ChroniclePlayerData, getGeminiApiKey, getLastUsedModel, getModelDisplayName } from './geminiAI';
+import { getAllPlayers, getAllGames, getPlayerStats, getGraphInsights, saveGraphInsights, saveChronicleProfiles } from '../database/storage';
+import { generateGraphInsights, generatePlayerChronicle, generatePeriodRecapAI, generatePeriodOutlookAI, ChroniclePlayerData, getGeminiApiKey, getLastUsedModel, getModelDisplayName } from './geminiAI';
+import { computePeriodRecap, getLatestCompletedMonthPeriod, buildPeriodKey } from './periodRecap';
+import { computePeriodOutlook, getTargetOutlookMonthPeriod } from './periodOutlook';
 import { generateMilestones, adaptPlayerStats, MilestoneOptions } from './milestones';
 import { formatHebrewHalf } from './calculations';
 import { PlayerStats } from '../types';
@@ -136,6 +138,91 @@ async function regenerateChronicles(periodKey: string, periodLabel: string, date
 }
 
 /**
+ * Silently pre-warms the AI commentary for the latest completed month Recap
+ * AND the upcoming target month Outlook if they are not already cached in `graph_insights`.
+ * This guarantees that when the user taps either button on the Home screen,
+ * the AI commentary is already waiting for them instantaneously.
+ */
+const inFlightPeriodKeys = new Set<string>();
+
+export async function ensurePeriodRecapAndOutlookPrewarmed(): Promise<void> {
+  if (!getGeminiApiKey()) return;
+  const allGames = getAllGames().filter(g => g.status === 'completed');
+  if (allGames.length === 0) return;
+
+  // 1. Pre-warm latest completed month recap
+  try {
+    const latestRecapPeriod = getLatestCompletedMonthPeriod(allGames);
+    if (latestRecapPeriod) {
+      const recapKey = buildPeriodKey('month', latestRecapPeriod.year, latestRecapPeriod.month);
+      const existingRecap = getGraphInsights(recapKey);
+      if (!existingRecap?.text && !inFlightPeriodKeys.has(recapKey)) {
+        inFlightPeriodKeys.add(recapKey);
+        try {
+          const recapData = computePeriodRecap('month', latestRecapPeriod.year, latestRecapPeriod.month);
+          if (recapData && recapData.gamesCount > 0) {
+            const res = await generatePeriodRecapAI(recapData);
+            if (res.text) {
+              saveGraphInsights(recapKey, res.text, res.model);
+              console.log(`Background: pre-warmed Period Recap AI for ${recapKey}`);
+            }
+          }
+        } finally {
+          inFlightPeriodKeys.delete(recapKey);
+        }
+      }
+    }
+  } catch (e) {
+    console.warn('Background Period Recap prewarm failed:', e);
+  }
+
+  // 2. Pre-warm the month outlook. For the live (current/upcoming) month the cache key carries a
+  // data signature, so a freshly completed game yields a new key → commentary is regenerated.
+  try {
+    const targetOutlook = getTargetOutlookMonthPeriod(allGames);
+    if (targetOutlook) {
+      const outlookData = computePeriodOutlook(targetOutlook.year, targetOutlook.month, null);
+      if (outlookData) {
+        const outlookKey = outlookData.periodKey;
+        const existingOutlook = getGraphInsights(outlookKey);
+        if (!existingOutlook?.text && !inFlightPeriodKeys.has(outlookKey)) {
+          inFlightPeriodKeys.add(outlookKey);
+          try {
+            const allPlayerNames = Array.from(
+              new Set([
+                ...outlookData.allTimeStandings.map(s => s.playerName),
+                ...outlookData.yearStandings.map(s => s.playerName),
+              ])
+            );
+            const res = await generatePeriodOutlookAI({
+              title: outlookData.title,
+              shortLabel: outlookData.shortLabel,
+              monthName: outlookData.monthName,
+              year: outlookData.year,
+              isHalfFinale: outlookData.isHalfFinale,
+              isYearFinale: outlookData.isYearFinale,
+              expectedGameNightsCount: outlookData.expectedGameNightsCount,
+              halfLabel: outlookData.halfLabel,
+              yearLabel: outlookData.yearLabel,
+              aiContextSummary: outlookData.aiContextSummary,
+              allPlayerNames,
+            });
+            if (res.text) {
+              saveGraphInsights(outlookKey, res.text, res.model);
+              console.log(`Background: pre-warmed Period Outlook AI for ${outlookKey}`);
+            }
+          } finally {
+            inFlightPeriodKeys.delete(outlookKey);
+          }
+        }
+      }
+    }
+  } catch (e) {
+    console.warn('Background Period Outlook prewarm failed:', e);
+  }
+}
+
+/**
  * Silently regenerates graph insights and player chronicles in the background.
  * Runs fire-and-forget — failures are logged but never surface to the user.
  * Staggers API calls to avoid rate limits.
@@ -144,6 +231,13 @@ export async function regenerateAIInBackground(): Promise<void> {
   if (!getGeminiApiKey()) return;
 
   const period = getCurrentHalfPeriod();
+
+  try {
+    await delay(2000);
+    await ensurePeriodRecapAndOutlookPrewarmed();
+  } catch (e) {
+    console.warn('Background period recap/outlook prewarm failed:', e);
+  }
 
   try {
     await delay(3000);

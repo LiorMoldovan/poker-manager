@@ -1,5 +1,5 @@
 import { Game, GamePlayer, Player } from '../types';
-import { getAllGames, getAllGamePlayers, getAllPlayers, getSettings } from '../database/storage';
+import { getAllGames, getAllGamePlayers, getAllPlayers, getSettings, getAllPolls } from '../database/storage';
 
 export type RecapPeriodType = 'month' | 'h1' | 'h2' | 'year';
 
@@ -7,6 +7,13 @@ export const HEBREW_MONTHS = [
   'ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני',
   'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר',
 ];
+
+const LRM = '\u200E';
+const fmtSignedShekel = (n: number): string => {
+  const r = Math.round(n);
+  return `${LRM}${r >= 0 ? '+' : '-'}₪${Math.abs(r).toLocaleString('he-IL')}`;
+};
+const fmtShekel = (n: number): string => `${LRM}₪${Math.round(n).toLocaleString('he-IL')}`;
 
 export interface RecapPlayerEntry {
   playerId: string;
@@ -189,15 +196,91 @@ export function buildPeriodKey(periodType: RecapPeriodType, year: number, month?
   return `recap_${year}-YEAR`;
 }
 
-function isPeriodCompleted(periodType: RecapPeriodType, year: number, month?: number): boolean {
+/**
+ * Checks whether a given calendar month (1..12) in `year` has effectively concluded:
+ * - Strictly past calendar months are always completed.
+ * - The current calendar month is considered completed once:
+ *   1. No active game is currently live or in chip_entry.
+ *   2. None of the remaining days in the month (including today if a game has not already
+ *      completed today) match the group's configured `gameNightDays` (default [4, 5, 6]).
+ *   3. No active (unlinked) poll has a proposed date falling in this month on today or later.
+ */
+export function isMonthEffectivelyCompleted(year: number, month: number, now: Date = new Date()): boolean {
+  const curY = now.getFullYear();
+  const curM = now.getMonth() + 1;
+  if (year < curY || (year === curY && month < curM)) return true;
+  if (year > curY || month > curM) return false;
+
+  try {
+    const allGames = getAllGames();
+    // If there is an active live/chip_entry game right now, the current month is still in progress
+    if (allGames.some(g => g.status === 'live' || g.status === 'chip_entry')) {
+      return false;
+    }
+
+    const settings = getSettings();
+    const gameNightDays: number[] = Array.isArray(settings.gameNightDays) && settings.gameNightDays.length > 0
+      ? settings.gameNightDays
+      : [4, 5, 6];
+
+    const todayDate = now.getDate();
+    const daysInMonth = new Date(year, month, 0).getDate();
+
+    const completedToday = allGames.some(g => {
+      if (g.status !== 'completed') return false;
+      const d = getGameDate(g);
+      return d.getFullYear() === year && (d.getMonth() + 1) === month && d.getDate() === todayDate;
+    });
+
+    // Check remaining calendar days in this month for any configured game night day
+    const startCheckDay = completedToday ? todayDate + 1 : todayDate;
+    for (let day = startCheckDay; day <= daysInMonth; day++) {
+      const candidate = new Date(year, month - 1, day);
+      if (gameNightDays.includes(candidate.getDay())) {
+        return false;
+      }
+    }
+
+    // Check if an active poll has an upcoming or today's date in this month
+    const polls = getAllPolls();
+    const todayStartTs = new Date(year, month - 1, todayDate, 0, 0, 0).getTime();
+    for (const p of polls) {
+      if (p.confirmedGameId) continue;
+      if (p.status !== 'open' && p.status !== 'expanded' && p.status !== 'confirmed') continue;
+      const candidateDates = p.confirmedDateId
+        ? p.dates.filter(d => d.id === p.confirmedDateId)
+        : p.dates.filter(d => !d.disabledAt);
+      for (const d of candidateDates) {
+        if (!d.proposedDate) continue;
+        const dt = new Date(`${d.proposedDate}T23:59:59`);
+        if (isNaN(dt.getTime())) continue;
+        if (dt.getFullYear() === year && (dt.getMonth() + 1) === month && dt.getTime() >= todayStartTs) {
+          return false;
+        }
+      }
+    }
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function isPeriodCompleted(periodType: RecapPeriodType, year: number, month?: number): boolean {
   const now = new Date();
   const curY = now.getFullYear();
   const curM = now.getMonth() + 1;
-  if (periodType === 'year') return year < curY;
-  if (periodType === 'h1') return year < curY || (year === curY && curM > 6);
-  if (periodType === 'h2') return year < curY;
+  if (periodType === 'year') {
+    return year < curY || (year === curY && curM === 12 && isMonthEffectivelyCompleted(year, 12, now));
+  }
+  if (periodType === 'h1') {
+    return year < curY || (year === curY && (curM > 6 || (curM === 6 && isMonthEffectivelyCompleted(year, 6, now))));
+  }
+  if (periodType === 'h2') {
+    return year < curY || (year === curY && curM === 12 && isMonthEffectivelyCompleted(year, 12, now));
+  }
   if (periodType === 'month' && month) {
-    return year < curY || (year === curY && month < curM);
+    return isMonthEffectivelyCompleted(year, month, now);
   }
   return false;
 }
@@ -350,7 +433,7 @@ function detectPeriodRecords(
         title: 'שיא כל הזמנים בערב בודד!',
         playerName: pName,
         badge: 'שיא מועדון היסטורי',
-        description: `${pName}${isGuest ? ' (אורח)' : ''} ניפץ את שיא הרווח למשחק בודד בתולדות הקבוצה עם +₪${Math.round(profitVal)} (${dStr})!`,
+        description: `${pName}${isGuest ? ' (אורח)' : ''} ניפץ את שיא הרווח למשחק בודד בתולדות הקבוצה עם ${fmtSignedShekel(profitVal)} (${dStr})!`,
       });
       break;
     } else if (allTimeRank <= 10) {
@@ -359,10 +442,10 @@ function detectPeriodRecords(
         playerId: gp.playerId,
         icon: '🌟',
         type: 'all_time_record',
-        title: `טופ 10 של כל הזמנים (+₪${Math.round(profitVal)})`,
+        title: `טופ 10 של כל הזמנים (${fmtSignedShekel(profitVal)})`,
         playerName: pName,
         badge: `מקום ${allTimeRank} בכל הזמנים`,
-        description: `הזכייה של ${pName}${isGuest ? ' (אורח)' : ''} ב-+₪${Math.round(profitVal)} (${dStr}) נכנסה למקום ה-${allTimeRank} בשיאי כל הזמנים של המועדון${isCareerBest ? ' ומהווה שיא קריירה אישי!' : '!'}`,
+        description: `הזכייה של ${pName}${isGuest ? ' (אורח)' : ''} ב-${fmtSignedShekel(profitVal)} (${dStr}) נכנסה למקום ה-${allTimeRank} בשיאי כל הזמנים של המועדון${isCareerBest ? ' ומהווה שיא קריירה אישי!' : '!'}`,
       });
       break; // At most one all-time single win spotlight per period
     } else if (isCareerBest) {
@@ -374,14 +457,39 @@ function detectPeriodRecords(
         title: 'שיא קריירה בערב יחיד',
         playerName: pName,
         badge: 'שיא אישי חדש',
-        description: `${pName} ניפץ את שיא הרווח האישי לערב יחיד בקריירה: +₪${Math.round(profitVal)} (${dStr}), מעל שיאו הקודם (+₪${Math.round(priorBest)})!`,
+        description: `${pName} ניפץ את שיא הרווח האישי לערב יחיד בקריירה: ${fmtSignedShekel(profitVal)} (${dStr}), מעל שיאו הקודם (${fmtSignedShekel(priorBest)})!`,
       });
       break;
     }
   }
 
-  // 2. Career best month
+  // 2. Career best month & All-Time Top 10 Club Month
   if (periodType === 'month' && month) {
+    // Build all historical player-month profit totals up to end of this period
+    const periodEndDate = periodGames[periodGames.length - 1]
+      ? getGameDate(periodGames[periodGames.length - 1])
+      : new Date(year, month, 0, 23, 59, 59);
+    const gamesThroughPeriod = allGames.filter(g => getGameDate(g).getTime() <= periodEndDate.getTime());
+    const gameYMThrough = new Map<string, string>();
+    gamesThroughPeriod.forEach(g => {
+      const d = getGameDate(g);
+      gameYMThrough.set(g.id, `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+    });
+    const allClubMonthTotals = new Map<string, { profit: number; games: number }>();
+    for (const gp of allGP) {
+      const ym = gameYMThrough.get(gp.gameId);
+      if (!ym) continue;
+      const k = `${gp.playerId}|${ym}`;
+      const cur = allClubMonthTotals.get(k) || { profit: 0, games: 0 };
+      cur.profit += Number(gp.profit || 0);
+      cur.games += 1;
+      allClubMonthTotals.set(k, cur);
+    }
+    const allHistoricalMonthlyProfits = [...allClubMonthTotals.values()]
+      .filter(v => v.games >= 2 && v.profit > 0)
+      .map(v => Math.round(v.profit))
+      .sort((a, b) => b - a);
+
     for (const [pId, pObj] of playerMap.entries()) {
       const yCnt = yearGpCounts ? (yearGpCounts.get(pId) || 0) : 99;
       const isCameo = yCnt <= 1;
@@ -390,7 +498,7 @@ function detectPeriodRecords(
       const isFrequentGuest = pObj.type === 'guest' && (yCnt >= 3 || pPeriodGPs.length >= 2);
       if (isCameo || (pObj.type === 'guest' && !isFrequentGuest)) continue;
       const pName = pObj.name;
-      const periodProfit = pPeriodGPs.reduce((s, gp) => s + Number(gp.profit || 0), 0);
+      const periodProfit = Math.round(pPeriodGPs.reduce((s, gp) => s + Number(gp.profit || 0), 0));
       if (periodProfit < 250) continue;
 
       const pastMonthProfits = new Map<string, number>();
@@ -403,24 +511,51 @@ function detectPeriodRecords(
         pastMonthProfits.set(key, (pastMonthProfits.get(key) || 0) + Number(gp.profit || 0));
       }
 
-      if (pastMonthProfits.size >= 3) {
-        let priorBestMonth = -Infinity;
-        for (const val of pastMonthProfits.values()) {
-          if (val > priorBestMonth) priorBestMonth = val;
-        }
-        if (periodProfit > priorBestMonth + 30 && priorBestMonth > 0) {
-          records.push({
-            id: `career_month_${pId}`,
-            playerId: pId,
-            icon: '🌟',
-            type: 'career_best_month',
-            title: 'חודש שיא בכל הזמנים',
-            playerName: pName,
-            badge: 'חודש שיא אישי',
-            description: `${pName} רשם את החודש הרווחי ביותר שלו מאז ומעולם עם +₪${Math.round(periodProfit)} (הקודם: +₪${Math.round(priorBestMonth)})!`,
-          });
-          break; // At most one career month record
-        }
+      let priorBestMonth = -Infinity;
+      for (const val of pastMonthProfits.values()) {
+        if (val > priorBestMonth) priorBestMonth = val;
+      }
+      const isPersonalBestMonth = pastMonthProfits.size >= 3 && periodProfit > Math.round(priorBestMonth) + 25 && priorBestMonth > 0;
+      const clubMonthRank = pPeriodGPs.length >= 2
+        ? allHistoricalMonthlyProfits.filter(v => v > periodProfit).length + 1
+        : 999;
+
+      if (clubMonthRank === 1) {
+        records.push({
+          id: `club_best_month_${pId}`,
+          playerId: pId,
+          icon: '👑',
+          type: 'group_record',
+          title: 'שיא כל הזמנים לחודש בודד במועדון!',
+          playerName: pName,
+          badge: 'שיא מועדון חודשי',
+          description: `${pName} קבע שיא מועדון היסטורי חדש לחודש קלנדרי עם רווח מצטבר של ${fmtSignedShekel(periodProfit)} ב-${pPeriodGPs.length} משחקים!`,
+        });
+        break;
+      } else if (clubMonthRank <= 10) {
+        records.push({
+          id: `club_top10_month_${pId}`,
+          playerId: pId,
+          icon: '🌟',
+          type: 'all_time_record',
+          title: `טופ 10 החודשים הגדולים בכל הזמנים: ${pName}`,
+          playerName: pName,
+          badge: `מקום #${clubMonthRank} בכל הזמנים`,
+          description: `החודש של ${pName} (${fmtSignedShekel(periodProfit)} ב-${pPeriodGPs.length} מש׳) נכנס למקום ה-#${clubMonthRank} בטבלת החודשים הרווחיים ביותר בתולדות המועדון${isPersonalBestMonth ? ' ומהווה שיא חודשי אישי חדש!' : '!'}`,
+        });
+        break;
+      } else if (isPersonalBestMonth) {
+        records.push({
+          id: `career_month_${pId}`,
+          playerId: pId,
+          icon: '🌟',
+          type: 'career_best_month',
+          title: 'חודש שיא אישי בכל הזמנים',
+          playerName: pName,
+          badge: 'שיא חודשי אישי',
+          description: `${pName} רשם את החודש הרווחי ביותר שלו מאז ומעולם עם ${fmtSignedShekel(periodProfit)} (השיא הקודם: ${fmtSignedShekel(priorBestMonth)})!`,
+        });
+        break;
       }
     }
   }
@@ -473,7 +608,7 @@ function detectPeriodRecords(
     }
   }
 
-  // 4b. Rebuys / Action King record (gives prominent spotlight to action generators like Eyal / Segal)
+  // 4b. Rebuys / Action King record (gives prominent spotlight to action generators + checks personal single-game rebuy record!)
   let maxRebuysVal = 0;
   let topRebuyPId = '';
   for (const [pId, pObj] of playerMap.entries()) {
@@ -493,15 +628,22 @@ function detectPeriodRecords(
     const rebuyP = playerMap.get(topRebuyPId);
     const pGps = periodGP.filter(gp => gp.playerId === topRebuyPId);
     const avgR = (maxRebuysVal / (pGps.length || 1)).toFixed(1);
+    const maxSingleGameR = pGps.reduce((m, x) => Math.max(m, Number(x.rebuys || 0)), 0);
+    const pPriorGPs = priorGPs.filter(x => x.playerId === topRebuyPId);
+    const priorMaxSingleR = pPriorGPs.reduce((m, x) => Math.max(m, Number(x.rebuys || 0)), 0);
+    const brokePersonalRebuyRec = pPriorGPs.length >= 5 && maxSingleGameR > priorMaxSingleR && maxSingleGameR >= 8;
+
     records.push({
       id: `top_rebuys_${topRebuyPId}`,
       playerId: topRebuyPId,
       icon: '🎰',
       type: 'streak',
-      title: 'מלך הריבאי ומחולל האקשן',
+      title: brokePersonalRebuyRec ? 'מלך הריבאי ושיא קניות אישי לערב' : 'מלך הריבאי ומחולל האקשן',
       playerName: rebuyP?.name || '',
-      badge: `${maxRebuysVal} קניות ${periodNoun}`,
-      description: `${rebuyP?.name} הרעיד את השולחן ${periodNoun} עם ${maxRebuysVal} קניות (ממוצע ${avgR} לערב) והזרים ₪${Math.round(maxRebuysVal * 30).toLocaleString('he-IL')} לקופות המשחק!`,
+      badge: brokePersonalRebuyRec ? `${maxRebuysVal} קניות (שיא אישי: ${maxSingleGameR} בערב!)` : `${maxRebuysVal} קניות ${periodNoun}`,
+      description: brokePersonalRebuyRec
+        ? `${rebuyP?.name} הרעיד את השולחן ${periodNoun} עם ${maxRebuysVal} קניות (ממוצע ${avgR} לערב, ₪${Math.round(maxRebuysVal * 30).toLocaleString('he-IL')}), כולל שיא קריירה אישי חדש של ${maxSingleGameR} קניות בערב אחד (הקודם: ${priorMaxSingleR})!`
+        : `${rebuyP?.name} הרעיד את השולחן ${periodNoun} עם ${maxRebuysVal} קניות (ממוצע ${avgR} לערב) והזרים ₪${Math.round(maxRebuysVal * 30).toLocaleString('he-IL')} לקופות המשחק!`,
     });
   }
 
@@ -601,7 +743,7 @@ function detectPeriodRecords(
           title: `קאמבק ${periodName}`,
           playerName: pName,
           badge: 'מהפך מפיגור',
-          description: `${pName} התאושש מבור של ₪${Math.abs(Math.round(firstHalfProfit))} בחצי הראשון, ועשה מהפך ענק לסיום ברווח נקי של +₪${Math.round(totalProfit)}!`,
+          description: `${pName} התאושש מבור של ${fmtShekel(Math.abs(firstHalfProfit))} בחצי הראשון, ועשה מהפך ענק לסיום ברווח נקי של ${fmtSignedShekel(totalProfit)}!`,
         });
         break; // at most one comeback record
       }
@@ -654,14 +796,14 @@ function detectPeriodRecords(
           title: `רכבת הרים ${periodNoun}`,
           playerName: pName,
           badge: 'פער קיצוני',
-          description: `${pName} חווה את המסע הכי סוער: מניצחון שיא של +₪${Math.round(maxWin)} ועד הפסד של -₪${Math.abs(Math.round(maxLoss))}!`,
+          description: `${pName} חווה את המסע הכי סוער: מניצחון שיא של ${fmtSignedShekel(maxWin)} ועד הפסד של ${fmtSignedShekel(-Math.abs(maxLoss))}!`,
         });
         break;
       }
     }
   }
 
-  // 9. Turbulent / Peak Action Game
+  // 9. Turbulent / Peak Action Game & All-Time Club Pot/Rebuy Ranking (plus All-Time Monthly Action Record!)
   let topAction: { g: Game; players: number; totalRebuys: number } | null = null;
   for (const g of periodGames) {
     const gGps = periodGP.filter(x => x.gameId === g.id);
@@ -673,13 +815,77 @@ function detectPeriodRecords(
   if (topAction && topAction.totalRebuys >= 8) {
     const dStr = formatShortDate(topAction.g.date || topAction.g.createdAt);
     const loc = topAction.g.location ? ` (אצל ${topAction.g.location})` : '';
+    const rebVal = Math.round(topAction.totalRebuys * 10) / 10;
+
+    // Compare against ALL games in club history up to the end of this period
+    const periodEndTs = periodGames[periodGames.length - 1]
+      ? getGameDate(periodGames[periodGames.length - 1]).getTime()
+      : Date.now();
+    const gamesUpToNow = allGames.filter(g => getGameDate(g).getTime() <= periodEndTs);
+    const gameIdsUpToNow = new Set(gamesUpToNow.map(g => g.id));
+    const rebuysByGameAllTime = new Map<string, number>();
+    const rebuysByMonthAllTime = new Map<string, number>();
+    const gameYMUpToNow = new Map<string, string>();
+    for (const g of gamesUpToNow) {
+      const d = getGameDate(g);
+      gameYMUpToNow.set(g.id, `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+    }
+    for (const gp of allGP) {
+      if (!gameIdsUpToNow.has(gp.gameId)) continue;
+      const r = Number(gp.rebuys || 0);
+      rebuysByGameAllTime.set(gp.gameId, (rebuysByGameAllTime.get(gp.gameId) || 0) + r);
+      const ym = gameYMUpToNow.get(gp.gameId);
+      if (ym) rebuysByMonthAllTime.set(ym, (rebuysByMonthAllTime.get(ym) || 0) + r);
+    }
+
+    const sortedAllTimeGameRebuys = [...rebuysByGameAllTime.values()]
+      .map(v => Math.round(v * 10) / 10)
+      .sort((a, b) => b - a);
+    const gameActionRank = sortedAllTimeGameRebuys.filter(v => v > rebVal).length + 1;
+    const isAllTimeGameTied = sortedAllTimeGameRebuys.filter(v => v === rebVal).length > 1;
+
+    // Also check if the ENTIRE MONTH set or tied the all-time club monthly rebuys record
+    const curYM = periodType === 'month' && month ? `${year}-${String(month).padStart(2, '0')}` : null;
+    const monthTotalReb = curYM ? Math.round((rebuysByMonthAllTime.get(curYM) || 0) * 10) / 10 : 0;
+    const sortedAllTimeMonthRebuys = [...rebuysByMonthAllTime.values()]
+      .map(v => Math.round(v * 10) / 10)
+      .sort((a, b) => b - a);
+    const monthActionRank = curYM && monthTotalReb > 0
+      ? sortedAllTimeMonthRebuys.filter(v => v > monthTotalReb).length + 1
+      : 999;
+    const isMonthRecordTied = curYM && monthActionRank === 1 && sortedAllTimeMonthRebuys.filter(v => v === monthTotalReb).length > 1;
+
+    let title = `ערב האקשן של ${periodName}`;
+    let badge = `${rebVal} קניות`;
+    let desc = `ב-${dStr}${loc} נרשם האקשן הגבוה ביותר ${periodNoun}: ${rebVal} קניות ו-${topAction.players} שחקנים סביב השולחן!`;
+
+    if (gameActionRank === 1) {
+      title = isAllTimeGameTied ? 'השוואת שיא כל הזמנים בקניות לערב!' : 'שיא מועדון כל הזמנים בקניות לערב!';
+      badge = `שיא כל הזמנים (${rebVal} קניות)`;
+      desc = `ב-${dStr}${loc} נשבר שיא האקשן של כל הזמנים לערב בודד במועדון: ${rebVal} קניות (קופה של ₪${Math.round(rebVal * 30).toLocaleString('he-IL')}) ו-${topAction.players} שחקנים!`;
+    } else if (gameActionRank <= 5) {
+      title = `ערב האקשן של ${periodName} (מקום #${gameActionRank} בכל הזמנים!)`;
+      badge = `#${gameActionRank} בכל הזמנים (${rebVal} קניות)`;
+      desc = `ב-${dStr}${loc} נרשמו ${rebVal} קניות (₪${Math.round(rebVal * 30).toLocaleString('he-IL')}) בערב של ${topAction.players} שחקנים — הקופה ה-#${gameActionRank} בגודלה בתולדות המועדון!`;
+    }
+
+    if (monthActionRank === 1 && monthTotalReb >= 80) {
+      const monthRecNote = isMonthRecordTied
+        ? ` בנוסף, סך הקניות בחודש כולו (${monthTotalReb} קניות, ₪${Math.round(monthTotalReb * 30).toLocaleString('he-IL')}) השווה את שיא כל הזמנים לחודש במועדון!`
+        : ` בנוסף, סך הקניות בחודש כולו (${monthTotalReb} קניות, ₪${Math.round(monthTotalReb * 30).toLocaleString('he-IL')}) קבע שיא מועדון חודשי של כל הזמנים!`;
+      desc += monthRecNote;
+      if (gameActionRank > 1) {
+        title = `שיא אקשן חודשי כל הזמנים וקופת ענק (#${gameActionRank} בהיסטוריה)`;
+      }
+    }
+
     records.push({
       id: 'turbulent_game',
-      icon: '⚡',
+      icon: gameActionRank <= 3 || monthActionRank === 1 ? '👑' : '⚡',
       type: 'turbulent_game',
-      title: `ערב האקשן של ${periodName}`,
-      badge: `${Math.round(topAction.totalRebuys * 10) / 10} קניות`,
-      description: `ב-${dStr}${loc} נרשם האקשן הגבוה ביותר: ${Math.round(topAction.totalRebuys * 10) / 10} קניות ו-${topAction.players} שחקנים סביב השולחן!`,
+      title,
+      badge,
+      description: desc,
     });
   }
 
@@ -714,14 +920,15 @@ function detectPeriodRecords(
   }
   consolidated.push(...nonPlayerRecords);
 
-  // Score records for priority display in top 5
+  // Score records for priority display in top 6
   function getRecordWeight(r: PeriodRecordHighlight): number {
     if (r.id.startsWith('unified_') || (r.badge && r.badge.includes('דאבל'))) return 100;
-    if (r.id.startsWith('all_time_rec')) return 95;
-    if (r.id.startsWith('all_time_top10') || r.type === 'career_best_month') return 85;
+    if (r.id.startsWith('all_time_rec') || r.id.startsWith('club_best_month')) return 95;
+    if (r.type === 'turbulent_game' && r.icon === '👑') return 88;
+    if (r.id.startsWith('all_time_top10') || r.id.startsWith('club_top10_month') || r.type === 'career_best_month') return 85;
     if (r.type === 'career_best_win') return 80;
     if (r.id.includes('win_streak') || r.id.startsWith('perfect_acc')) return 75;
-    if (r.id.startsWith('top_rebuys')) return 70;
+    if (r.id.startsWith('top_rebuys')) return 72;
     if (r.id.startsWith('iron_man')) return 65;
     if (r.type === 'big_comeback') return 60;
     if (r.type === 'turbulent_game') return 55;
@@ -729,7 +936,7 @@ function detectPeriodRecords(
   }
 
   consolidated.sort((a, b) => getRecordWeight(b) - getRecordWeight(a));
-  return consolidated.slice(0, 5);
+  return consolidated.slice(0, 6);
 }
 
 /**
@@ -840,10 +1047,10 @@ function detectPeriodStories(
           const title = isTopSpot
             ? `מהפך בפסגת עונת ${year}: ${chaserName}`
             : chaserNowRank === 2
-            ? `כיבוש הסגנות בעונת ${year}: ${chaserName}`
-            : chaserNowRank === 3
-            ? `פריצה לפודיום עונת ${year}: ${chaserName}`
-            : `טיפוס למקום ה-${chaserNowRank} בעונת ${year}: ${chaserName}`;
+              ? `כיבוש הסגנות בעונת ${year}: ${chaserName}`
+              : chaserNowRank === 3
+                ? `פריצה לפודיום עונת ${year}: ${chaserName}`
+                : `טיפוס למקום ה-${chaserNowRank} בעונת ${year}: ${chaserName}`;
           const badge = isTopSpot ? `מקום 1 בעונה` : `מקום ${chaserNowRank} בעונה`;
           const desc = isTopSpot
             ? `${chaserName} משלים מהפך עונתי ענק: עוקף את ${leaderName} וכובש את הפסגה והמקום ה-1 בעונת ${year} עם יתרון של ₪${newLead.toLocaleString('he-IL')}!`
@@ -871,10 +1078,10 @@ function detectPeriodStories(
         const rankLabel = targetRank === 1
           ? 'הפסגה והמקום ה-1'
           : targetRank === 2
-          ? 'המקום ה-2 והסגנות'
-          : targetRank === 3
-          ? 'המקום ה-3 והפודיום'
-          : `המקום ה-${targetRank}`;
+            ? 'המקום ה-2 והסגנות'
+            : targetRank === 3
+              ? 'המקום ה-3 והפודיום'
+              : `המקום ה-${targetRank}`;
 
         if (!usedPlayerIds.has(chaserBefore[0])) {
           stories.push({
@@ -896,10 +1103,10 @@ function detectPeriodStories(
           const title = isFirstPlace
             ? `קרב ההגנה על הפסגה: ${leaderName}`
             : leaderNowRank === 2
-            ? `הקרב על הסגנות בצמרת: ${leaderName}`
-            : leaderNowRank === 3
-            ? `הקרב על הפודיום: ${leaderName}`
-            : `הקרב על המקום ה-${leaderNowRank}: ${leaderName}`;
+              ? `הקרב על הסגנות בצמרת: ${leaderName}`
+              : leaderNowRank === 3
+                ? `הקרב על הפודיום: ${leaderName}`
+                : `הקרב על המקום ה-${leaderNowRank}: ${leaderName}`;
           const badge = isFirstPlace ? `שומר על הפסגה` : `שומר על מקום ${leaderNowRank}`;
           const desc = isFirstPlace
             ? `${leaderName} מגן בנחישות על הפסגה והמקום ה-1 בצמרת עונת ${year} מול המרדף הסוער של ${chaserName}, ומחזיק בפער של ₪${Math.round(gapAfter)}!`
@@ -936,33 +1143,52 @@ function detectPeriodStories(
         badge: 'תפנית חיובית',
         badgeVariant: 'green',
         playerName: p.playerName,
-        description: `${p.playerName} שובר רצף עונתי קשה: אחרי שהיה בפיגור של -₪${Math.abs(Math.round(priorProfit))}, הוא רושם ${periodNoun} פנטסטי עם רווח נקי של +₪${Math.round(p.profit)} ו-${p.winRate}% הצלחה!`,
+        description: `${p.playerName} שובר רצף עונתי קשה: אחרי שהיה בפיגור של ${fmtSignedShekel(-Math.abs(priorProfit))}, הוא רושם ${periodNoun} פנטסטי עם רווח נקי של ${fmtSignedShekel(p.profit)} ו-${p.winRate}% הצלחה!`,
       });
       usedPlayerIds.add(p.playerId);
       break;
     }
   }
 
-  // Story 2b: Action Engine & Attendance (e.g. Segal / Eyal with high attendance & rebuys)
-  for (const p of allRanked) {
-    if (usedPlayerIds.has(p.playerId)) continue;
-    if (p.gamesPlayed >= Math.max(3, periodGames.length - 1) && p.totalRebuys >= 6) {
-      stories.push({
-        id: `action_anchor_${p.playerId}`,
-        icon: '🔥',
-        type: 'rank_surge',
-        title: `מנוע האקשן וההתמדה: ${p.playerName}`,
-        badge: `${p.gamesPlayed}/${periodGames.length} משחקים`,
-        badgeVariant: 'amber',
-        playerName: p.playerName,
-        description: `${p.playerName} הראה מחויבות ברזל עם ${p.gamesPlayed} התייצבויות מתוך ${periodGames.length} ערבים ${periodNoun}, דחף ${p.totalRebuys} קניות לקופה והיווה את הלב הפועם של האקשן סביב השולחן!`,
-      });
-      usedPlayerIds.add(p.playerId);
-      break;
-    }
+  // Story 2b: Action & Attendance Engines (combines up to 2 high-attendance / high-rebuy drivers so we don't duplicate similar action cards)
+  const actionEngineCandidates = allRanked.filter(
+    p =>
+      !usedPlayerIds.has(p.playerId) &&
+      ((p.gamesPlayed >= Math.max(3, periodGames.length - 1) && p.totalRebuys >= 6) ||
+        (p.totalRebuys / (p.gamesPlayed || 1) >= 3.8 && p.totalRebuys >= 8 && p.gamesPlayed >= 2))
+  );
+  if (actionEngineCandidates.length >= 2) {
+    const p1 = actionEngineCandidates[0];
+    const p2 = actionEngineCandidates[1];
+    const combinedRebuys = Math.round((p1.totalRebuys + p2.totalRebuys) * 10) / 10;
+    stories.push({
+      id: `action_engines_${p1.playerId}_${p2.playerId}`,
+      icon: '🔥',
+      type: 'rank_surge',
+      title: `מנועי האקשן וההתמדה: ${p1.playerName} ו-${p2.playerName}`,
+      badge: `${combinedRebuys} קניות משותפות`,
+      badgeVariant: 'amber',
+      playerName: `${p1.playerName}, ${p2.playerName}`,
+      description: `${p1.playerName} (${p1.gamesPlayed}/${periodGames.length} מש׳, ${p1.totalRebuys} קניות) ו-${p2.playerName} (${p2.gamesPlayed}/${periodGames.length} מש׳, ${p2.totalRebuys} קניות) הובילו את הדופק והקצב של השולחן ${periodNoun} עם נוכחות גבוהה ואקשן בלתי פוסק!`,
+    });
+    usedPlayerIds.add(p1.playerId);
+    usedPlayerIds.add(p2.playerId);
+  } else if (actionEngineCandidates.length === 1) {
+    const p1 = actionEngineCandidates[0];
+    stories.push({
+      id: `action_anchor_${p1.playerId}`,
+      icon: '🔥',
+      type: 'rank_surge',
+      title: `מנוע האקשן וההתמדה: ${p1.playerName}`,
+      badge: `${p1.gamesPlayed}/${periodGames.length} משחקים`,
+      badgeVariant: 'amber',
+      playerName: p1.playerName,
+      description: `${p1.playerName} הראה מחויבות ברזל עם ${p1.gamesPlayed} התייצבויות מתוך ${periodGames.length} ערבים ${periodNoun}, דחף ${p1.totalRebuys} קניות לקופה והיווה את הלב הפועם של האקשן סביב השולחן!`,
+    });
+    usedPlayerIds.add(p1.playerId);
   }
 
-  // Story 2c: Season Top Tier Pillar (e.g. Eyal or Lichter anchoring top tier in season)
+  // Story 2c: Season Top Tier Pillar (anchoring top tier in season)
   for (const p of allRanked) {
     if (usedPlayerIds.has(p.playerId)) continue;
     const t = yThrough.get(p.playerId);
@@ -975,27 +1201,7 @@ function detectPeriodStories(
         badge: `מקום ${t.rank} בעונה`,
         badgeVariant: 'blue',
         playerName: p.playerName,
-        description: `${p.playerName} מבצר את מעמדו בצמרת עונת ${year} (מקום ${t.rank} עם רווח מצטבר של +₪${Math.round(t.profit)}) וממשיך להוות עמוד תווך סביב השולחן!`,
-      });
-      usedPlayerIds.add(p.playerId);
-      break;
-    }
-  }
-
-  // Story 2d: High Tempo & Aggression Catalyst (e.g. Lichter or Eyal driving high action / rebuys)
-  for (const p of allRanked) {
-    if (usedPlayerIds.has(p.playerId)) continue;
-    const avgRebuys = p.totalRebuys / (p.gamesPlayed || 1);
-    if (avgRebuys >= 3.8 && p.totalRebuys >= 8 && p.gamesPlayed >= 2) {
-      stories.push({
-        id: `high_tempo_${p.playerId}`,
-        icon: '⚡',
-        type: 'rank_surge',
-        title: `קצב משחק ואקשן גבוה: ${p.playerName}`,
-        badge: `${avgRebuys.toFixed(1)} קניות לערב`,
-        badgeVariant: 'amber',
-        playerName: p.playerName,
-        description: `${p.playerName} הזרים אנרגיה וקצב גבוה לקופות עם ${p.totalRebuys} קניות ב-${p.gamesPlayed} ערבים ${periodNoun} (ממוצע חריג של ${avgRebuys.toFixed(1)} לערב), ודחף את השולחן לרמות מתח גבוהות!`,
+        description: `${p.playerName} מבצר את מעמדו בצמרת עונת ${year} (מקום ${t.rank} עם רווח מצטבר של ${fmtSignedShekel(t.profit)}) וממשיך להוות עמוד תווך סביב השולחן!`,
       });
       usedPlayerIds.add(p.playerId);
       break;
@@ -1056,7 +1262,7 @@ function detectPeriodStories(
         badge: `עלייה של ${topJump.delta} מקומות`,
         badgeVariant: 'purple',
         playerName: topJump.p.playerName,
-        description: `${topJump.p.playerName} רושם את הזינוק הגדול של התקופה בכל הזמנים: מטפס ${topJump.delta} שלבים (ממקום ${topJump.bRank} למקום ${topJump.tRank}) ועובר לרווח מצטבר של +₪${Math.round(topJump.tProfit).toLocaleString('he-IL')}!`,
+        description: `${topJump.p.playerName} רושם את הזינוק הגדול של התקופה בכל הזמנים: מטפס ${topJump.delta} שלבים (ממקום ${topJump.bRank} למקום ${topJump.tRank}) ועובר לרווח מצטבר של ${fmtSignedShekel(topJump.tProfit)}!`,
       });
       usedPlayerIds.add(topJump.p.playerId);
     }
@@ -1085,7 +1291,7 @@ function detectPeriodStories(
       badge: `ירידה של ${topDrop.delta} שלבים`,
       badgeVariant: 'red',
       playerName: topDrop.p.playerName,
-      description: `${topDrop.p.playerName} נסוג ${topDrop.delta} שלבים בטבלת עונת ${year} ממקום ${topDrop.bRank} למקום ה-${topDrop.tRank} בעקבות תקופה של ${topDrop.p.profit}₪.`,
+      description: `${topDrop.p.playerName} נסוג ${topDrop.delta} שלבים בטבלת עונת ${year} ממקום ${topDrop.bRank} למקום ה-${topDrop.tRank} בעקבות תקופה של ${fmtSignedShekel(topDrop.p.profit)}.`,
     });
     usedPlayerIds.add(topDrop.p.playerId);
   }
@@ -1105,7 +1311,7 @@ function detectPeriodStories(
       badge: `${precP.winRate}% הצלחה`,
       badgeVariant: 'blue',
       playerName: precP.playerName,
-      description: `${precP.playerName} הפגין יציבות מרשימה ${periodNoun} עם ${precP.wins} ניצחונות מתוך ${precP.gamesPlayed} ערבים (${precP.winRate}% הצלחה) ורווח נקי של +₪${precP.profit}!`,
+      description: `${precP.playerName} הפגין יציבות מרשימה ${periodNoun} עם ${precP.wins} ניצחונות מתוך ${precP.gamesPlayed} ערבים (${precP.winRate}% הצלחה) ורווח נקי של ${fmtSignedShekel(precP.profit)}!`,
     });
     usedPlayerIds.add(precP.playerId);
   }
@@ -1137,12 +1343,28 @@ function detectPeriodStories(
     }
   }
 
-  // Story 6: Tough Period at the Table (authentic down-period description)
+  // Story 6: Tough Period at the Table (authentic down-period description — combines up to 2 regulars so nobody with high attendance is left out)
   const roughCandidates = [...allRanked]
-    .filter(p => !usedPlayerIds.has(p.playerId) && p.profit <= -200 && p.gamesPlayed >= 2)
-    .sort((a, b) => a.profit - b.profit);
+    .filter(p => !usedPlayerIds.has(p.playerId) && p.profit <= -150 && p.gamesPlayed >= 2)
+    .sort((a, b) => a.profit - b.profit || b.gamesPlayed - a.gamesPlayed);
 
-  if (roughCandidates.length > 0) {
+  if (roughCandidates.length >= 2) {
+    const r1 = roughCandidates[0];
+    const r2 = roughCandidates[1];
+    const roughTitleNoun = periodType === 'year' ? 'עונה מאתגרת' : (periodType === 'h1' || periodType === 'h2') ? 'חציון מאתגר' : 'חודש מאתגר';
+    stories.push({
+      id: `rough_volume_${r1.playerId}_${r2.playerId}`,
+      icon: '📉',
+      type: 'rank_fall',
+      title: `${roughTitleNoun} ורוח לחימה: ${r1.playerName} ו-${r2.playerName}`,
+      badge: `${r1.gamesPlayed + r2.gamesPlayed} הופעות משותפות`,
+      badgeVariant: 'red',
+      playerName: `${r1.playerName}, ${r2.playerName}`,
+      description: `${r1.playerName} (${fmtSignedShekel(r1.profit)} ב-${r1.gamesPlayed} מש׳) ו-${r2.playerName} (${fmtSignedShekel(r2.profit)} ב-${r2.gamesPlayed} מש׳) התמודדו עם וריאנס קשוח ${periodNoun}, אך הפגינו התמדה מרשימה ונוכחות עקבית סביב השולחן.`,
+    });
+    usedPlayerIds.add(r1.playerId);
+    usedPlayerIds.add(r2.playerId);
+  } else if (roughCandidates.length === 1) {
     const roughP = roughCandidates[0];
     const roughTitleNoun = periodType === 'year' ? 'עונה מאתגרת' : (periodType === 'h1' || periodType === 'h2') ? 'חציון מאתגר' : 'חודש קשוח';
     stories.push({
@@ -1150,32 +1372,44 @@ function detectPeriodStories(
       icon: '📉',
       type: 'rank_fall',
       title: `${roughTitleNoun} בשולחן: ${roughP.playerName}`,
-      badge: `${roughP.profit}₪ ${periodNoun}`,
+      badge: `${fmtSignedShekel(roughP.profit)} ${periodNoun}`,
       badgeVariant: 'red',
       playerName: roughP.playerName,
-      description: `${roughP.playerName} חווה ${periodNoun} תקופה מאתגרת וספג הפסדים מצטברים של -₪${Math.abs(roughP.profit)} ב-${roughP.gamesPlayed} ערבים, אך ממשיך לספק נוכחות ואקשן סביב השולחן.`,
+      description: `${roughP.playerName} חווה ${periodNoun} תקופה מאתגרת וספג הפסדים מצטברים של ${fmtSignedShekel(roughP.profit)} ב-${roughP.gamesPlayed} ערבים, אך ממשיך לספק נוכחות ואקשן סביב השולחן.`,
     });
     usedPlayerIds.add(roughP.playerId);
   }
 
-  // Story 7: Action Generator (high rebuys among regular players)
-  const actionCandidates = [...allRanked]
-    .filter(p => !usedPlayerIds.has(p.playerId) && p.totalRebuys >= 4)
-    .sort((a, b) => b.totalRebuys - a.totalRebuys);
-
-  if (actionCandidates.length > 0) {
-    const actP = actionCandidates[0];
-    stories.push({
-      id: `action_gen_${actP.playerId}`,
-      icon: '🔥',
-      type: 'rank_surge',
-      title: `מחולל האקשן: ${actP.playerName}`,
-      badge: `${actP.totalRebuys} קניות`,
-      badgeVariant: 'amber',
-      playerName: actP.playerName,
-      description: `${actP.playerName} סיפק מנוע אקשן משמעותי ${periodNoun} עם ${actP.totalRebuys} קניות (ממוצע ${(actP.totalRebuys / actP.gamesPlayed).toFixed(1)} לערב)!`,
-    });
-    usedPlayerIds.add(actP.playerId);
+  // Story 7: Remaining Active Regulars Coverage (ensures no active ranked player is left unmentioned!)
+  const remainingActive = allRanked.filter(p => !usedPlayerIds.has(p.playerId));
+  if (remainingActive.length > 0 && stories.length < 5) {
+    if (remainingActive.length === 1) {
+      const rem = remainingActive[0];
+      stories.push({
+        id: `active_presence_${rem.playerId}`,
+        icon: rem.profit >= 0 ? '📈' : '🎲',
+        type: rem.profit >= 0 ? 'rank_surge' : 'rank_fall',
+        title: `נוכחות ומאבק בשולחן: ${rem.playerName}`,
+        badge: `${rem.gamesPlayed} מש׳ · ${fmtSignedShekel(rem.profit)}`,
+        badgeVariant: rem.profit >= 0 ? 'green' : 'amber',
+        playerName: rem.playerName,
+        description: `${rem.playerName} התייצב ל-${rem.gamesPlayed} ערבים ${periodNoun} (${rem.totalRebuys} קניות) וסיים במאזן של ${fmtSignedShekel(rem.profit)}.`,
+      });
+      usedPlayerIds.add(rem.playerId);
+    } else {
+      const topTwo = remainingActive.slice(0, 2);
+      stories.push({
+        id: `active_presence_pair_${topTwo[0].playerId}_${topTwo[1].playerId}`,
+        icon: '🎲',
+        type: 'rank_surge',
+        title: `במרכז הזירה: ${topTwo[0].playerName} ו-${topTwo[1].playerName}`,
+        badge: `${topTwo[0].gamesPlayed + topTwo[1].gamesPlayed} הופעות`,
+        badgeVariant: 'blue',
+        playerName: `${topTwo[0].playerName}, ${topTwo[1].playerName}`,
+        description: `${topTwo[0].playerName} (${topTwo[0].gamesPlayed} מש׳, ${fmtSignedShekel(topTwo[0].profit)}) ו-${topTwo[1].playerName} (${topTwo[1].gamesPlayed} מש׳, ${fmtSignedShekel(topTwo[1].profit)}) לקחו חלק פעיל במאבקי ${periodNoun}.`,
+      });
+      topTwo.forEach(p => usedPlayerIds.add(p.playerId));
+    }
   }
 
   // Story 8: Cementing Leader Status / Milestone
@@ -1188,7 +1422,7 @@ function detectPeriodStories(
       badge: 'מוביל העונה',
       badgeVariant: 'green',
       playerName: champ.playerName,
-      description: `${champ.playerName} מגדיל את הפער בצמרת הדירוג השנתי של ${year} עם תוספת עוצמתית של +₪${champ.profit.toLocaleString('he-IL')} ${periodNoun}!`,
+      description: `${champ.playerName} מגדיל את הפער בצמרת הדירוג השנתי של ${year} עם תוספת עוצמתית של ${fmtSignedShekel(champ.profit)} ${periodNoun}!`,
     });
     usedPlayerIds.add(champ.playerId);
   }
@@ -1211,452 +1445,454 @@ export function computePeriodRecap(
     const allPlayers = preloaded?.players || getAllPlayers() || [];
     const rebuyValue = preloaded?.rebuyValue || getSettings().rebuyValue || 30;
 
-  const playerMap = new Map<string, Player>();
-  allPlayers.forEach(p => playerMap.set(p.id, p));
+    const playerMap = new Map<string, Player>();
+    allPlayers.forEach(p => playerMap.set(p.id, p));
 
-  const periodGames = allGames
-    .filter(g => {
-      const d = getGameDate(g);
-      const y = d.getFullYear();
-      const m = d.getMonth() + 1;
-      if (y !== year) return false;
-      if (periodType === 'month') return m === month;
-      if (periodType === 'h1') return m >= 1 && m <= 6;
-      if (periodType === 'h2') return m >= 7 && m <= 12;
-      return true;
-    })
-    .sort((a, b) => getGameDate(a).getTime() - getGameDate(b).getTime());
+    const periodGames = allGames
+      .filter(g => {
+        const d = getGameDate(g);
+        const y = d.getFullYear();
+        const m = d.getMonth() + 1;
+        if (y !== year) return false;
+        if (periodType === 'month') return m === month;
+        if (periodType === 'h1') return m >= 1 && m <= 6;
+        if (periodType === 'h2') return m >= 7 && m <= 12;
+        return true;
+      })
+      .sort((a, b) => getGameDate(a).getTime() - getGameDate(b).getTime());
 
-  if (periodGames.length === 0) return null;
+    if (periodGames.length === 0) return null;
 
-  const gameIds = new Set(periodGames.map(g => g.id));
-  const gameDateById = new Map<string, string>();
-  periodGames.forEach(g => gameDateById.set(g.id, g.date || g.createdAt));
+    const gameIds = new Set(periodGames.map(g => g.id));
+    const gameDateById = new Map<string, string>();
+    periodGames.forEach(g => gameDateById.set(g.id, g.date || g.createdAt));
 
-  const periodGP = allGP.filter(gp => gameIds.has(gp.gameId));
-  const activeThreshold = Math.max(1, Math.ceil(periodGames.length * 0.33));
+    const periodGP = allGP.filter(gp => gameIds.has(gp.gameId));
+    const activeThreshold = Math.max(1, Math.ceil(periodGames.length * 0.33));
 
-  let totalRebuys = 0;
-  const potByGame = new Map<string, number>();
+    let totalRebuys = 0;
+    const potByGame = new Map<string, number>();
 
-  // Group GP by player
-  const byPlayer = new Map<string, GamePlayer[]>();
-  for (const gp of periodGP) {
-    totalRebuys += gp.rebuys || 0;
-    potByGame.set(gp.gameId, (potByGame.get(gp.gameId) || 0) + (gp.rebuys || 0) * rebuyValue);
-    const list = byPlayer.get(gp.playerId) || [];
-    list.push(gp);
-    byPlayer.set(gp.playerId, list);
-  }
-
-  const totalPot = Math.round(totalRebuys * rebuyValue);
-  const avgPotPerGame = Math.round(totalPot / periodGames.length);
-
-  // Biggest game pot
-  let biggestGamePot: { pot: number; date: string } | undefined;
-  for (const g of periodGames) {
-    const pot = Math.round(potByGame.get(g.id) || 0);
-    if (!biggestGamePot || pot > biggestGamePot.pot) {
-      biggestGamePot = { pot, date: formatShortDate(g.date || g.createdAt) };
+    // Group GP by player
+    const byPlayer = new Map<string, GamePlayer[]>();
+    for (const gp of periodGP) {
+      totalRebuys += gp.rebuys || 0;
+      potByGame.set(gp.gameId, (potByGame.get(gp.gameId) || 0) + (gp.rebuys || 0) * rebuyValue);
+      const list = byPlayer.get(gp.playerId) || [];
+      list.push(gp);
+      byPlayer.set(gp.playerId, list);
     }
-  }
 
-  // Top location
-  const locCounts = new Map<string, number>();
-  for (const g of periodGames) {
-    const loc = (g.location || '').trim();
-    if (loc) locCounts.set(loc, (locCounts.get(loc) || 0) + 1);
-  }
-  let topLocation: { name: string; count: number } | undefined;
-  for (const [name, count] of locCounts.entries()) {
-    if (!topLocation || count > topLocation.count) {
-      topLocation = { name, count };
-    }
-  }
+    const totalPot = Math.round(totalRebuys * rebuyValue);
+    const avgPotPerGame = Math.round(totalPot / periodGames.length);
 
-  // Compute yearly and all-time attendance maps upfront
-  const yearGameIds = new Set(allGames.filter(g => getGameDate(g).getFullYear() === year).map(g => g.id));
-  const yearGpCounts = new Map<string, number>();
-  const allTimeGpCounts = new Map<string, number>();
-  allGP.forEach(gp => {
-    allTimeGpCounts.set(gp.playerId, (allTimeGpCounts.get(gp.playerId) || 0) + 1);
-    if (yearGameIds.has(gp.gameId)) {
-      yearGpCounts.set(gp.playerId, (yearGpCounts.get(gp.playerId) || 0) + 1);
-    }
-  });
-
-  const allHistoricalProfits = allGP
-    .map(gp => Number(gp.profit || 0))
-    .sort((a, b) => b - a);
-
-  // Compute player stats (chronological order for streaks)
-  const gameOrderIndex = new Map<string, number>();
-  periodGames.forEach((g, idx) => gameOrderIndex.set(g.id, idx));
-
-  const allPlayerEntries: RecapPlayerEntry[] = [];
-  let globalBigHit: { playerName: string; profit: number; date: string } | undefined;
-
-  for (const [playerId, gps] of byPlayer.entries()) {
-    const pObj = playerMap.get(playerId);
-    const playerName = pObj?.name || gps[0]?.playerName || 'שחקן';
-    const sortedGps = [...gps].sort(
-      (a, b) => (gameOrderIndex.get(a.gameId) || 0) - (gameOrderIndex.get(b.gameId) || 0)
-    );
-
-    let profit = 0;
-    let wins = 0;
-    let pRebuys = 0;
-    let bestSingleWin = 0;
-    let bestSingleWinDate = '';
-    let curStreak = 0;
-    let longestWinStreak = 0;
-
-    for (const gp of sortedGps) {
-      profit += gp.profit;
-      pRebuys += gp.rebuys || 0;
-      const gDate = formatShortDate(gameDateById.get(gp.gameId) || '');
-      if (gp.profit > 0) {
-        wins++;
-        curStreak++;
-        if (curStreak > longestWinStreak) longestWinStreak = curStreak;
-        if (gp.profit > bestSingleWin) {
-          bestSingleWin = gp.profit;
-          bestSingleWinDate = gDate;
-        }
-
-        const yCnt = yearGpCounts.get(playerId) || 0;
-        const isGuestOr1Game = pObj?.type === 'guest' || yCnt <= 1;
-        const atRank = allHistoricalProfits.filter(v => v > gp.profit).length + 1;
-        // 1-game cameo/guest only qualifies for bigHit if it's a top 3 all-time single win in club history
-        const allowHit = !isGuestOr1Game || atRank <= 3;
-        if (allowHit && (!globalBigHit || gp.profit > globalBigHit.profit)) {
-          globalBigHit = { playerName, profit: Math.round(gp.profit), date: gDate };
-        }
-      } else {
-        curStreak = 0;
+    // Biggest game pot
+    let biggestGamePot: { pot: number; date: string } | undefined;
+    for (const g of periodGames) {
+      const pot = Math.round(potByGame.get(g.id) || 0);
+      if (!biggestGamePot || pot > biggestGamePot.pot) {
+        biggestGamePot = { pot, date: formatShortDate(g.date || g.createdAt) };
       }
     }
 
-    const gamesPlayed = sortedGps.length;
-    const winRate = gamesPlayed > 0 ? Math.round((wins / gamesPlayed) * 100) : 0;
-    const avgProfit = gamesPlayed > 0 ? Math.round(profit / gamesPlayed) : 0;
+    // Top location
+    const locCounts = new Map<string, number>();
+    for (const g of periodGames) {
+      const loc = (g.location || '').trim();
+      if (loc) locCounts.set(loc, (locCounts.get(loc) || 0) + 1);
+    }
+    let topLocation: { name: string; count: number } | undefined;
+    for (const [name, count] of locCounts.entries()) {
+      if (!topLocation || count > topLocation.count) {
+        topLocation = { name, count };
+      }
+    }
 
-    allPlayerEntries.push({
-      playerId,
-      playerName,
-      profit: Math.round(profit),
-      gamesPlayed,
-      wins,
-      winRate,
-      avgProfit,
-      totalRebuys: Math.round(pRebuys * 10) / 10,
-      totalInvested: Math.round(pRebuys * rebuyValue),
-      bestSingleWin: Math.round(bestSingleWin),
-      bestSingleWinDate,
-      longestWinStreak,
-      rank: 0,
+    // Compute yearly and all-time attendance maps upfront
+    const yearGameIds = new Set(allGames.filter(g => getGameDate(g).getFullYear() === year).map(g => g.id));
+    const yearGpCounts = new Map<string, number>();
+    const allTimeGpCounts = new Map<string, number>();
+    allGP.forEach(gp => {
+      allTimeGpCounts.set(gp.playerId, (allTimeGpCounts.get(gp.playerId) || 0) + 1);
+      if (yearGameIds.has(gp.gameId)) {
+        yearGpCounts.set(gp.playerId, (yearGpCounts.get(gp.playerId) || 0) + 1);
+      }
     });
-  }
 
-  // Filter active players (meeting 33% attendance threshold)
-  const activeEntries = allPlayerEntries
-    .filter(e => e.gamesPlayed >= activeThreshold)
-    .sort((a, b) => b.profit - a.profit || b.wins - a.wins);
+    const allHistoricalProfits = allGP
+      .map(gp => Number(gp.profit || 0))
+      .sort((a, b) => b - a);
 
-  const nonActiveEntries = allPlayerEntries
-    .filter(e => e.gamesPlayed < activeThreshold)
-    .sort((a, b) => b.profit - a.profit || b.wins - a.wins);
+    // Compute player stats (chronological order for streaks)
+    const gameOrderIndex = new Map<string, number>();
+    periodGames.forEach((g, idx) => gameOrderIndex.set(g.id, idx));
 
-  // Fallback if somehow no one met threshold
-  const rankedList = activeEntries.length > 0
-    ? activeEntries
-    : [...allPlayerEntries].sort((a, b) => b.profit - a.profit);
+    const allPlayerEntries: RecapPlayerEntry[] = [];
+    let globalBigHit: { playerName: string; profit: number; date: string } | undefined;
 
-  rankedList.forEach((e, idx) => {
-    e.rank = idx + 1;
-  });
+    for (const [playerId, gps] of byPlayer.entries()) {
+      const pObj = playerMap.get(playerId);
+      const playerName = pObj?.name || gps[0]?.playerName || 'שחקן';
+      const sortedGps = [...gps].sort(
+        (a, b) => (gameOrderIndex.get(a.gameId) || 0) - (gameOrderIndex.get(b.gameId) || 0)
+      );
 
-  const podium = rankedList.slice(0, 3);
+      let profit = 0;
+      let wins = 0;
+      let pRebuys = 0;
+      let bestSingleWin = 0;
+      let bestSingleWinDate = '';
+      let curStreak = 0;
+      let longestWinStreak = 0;
 
-  // Awards - Enforce that awards belong to regular players with sufficient games (never 1-game cameos)
-  const minAwardGames = periodType === 'month' ? Math.max(2, activeThreshold) : Math.max(3, activeThreshold);
+      for (const gp of sortedGps) {
+        profit += gp.profit;
+        pRebuys += gp.rebuys || 0;
+        const gDate = formatShortDate(gameDateById.get(gp.gameId) || '');
+        if (gp.profit > 0) {
+          wins++;
+          curStreak++;
+          if (curStreak > longestWinStreak) longestWinStreak = curStreak;
+          if (gp.profit > bestSingleWin) {
+            bestSingleWin = gp.profit;
+            bestSingleWinDate = gDate;
+          }
 
-  // 1. Sniper (highest win rate among active players with >= minAwardGames; frequent guests eligible)
-  const sniperCandidate = [...rankedList]
-    .filter(e => {
-      const pObj = playerMap.get(e.playerId);
-      const yCnt = yearGpCounts.get(e.playerId) || 0;
-      const isFrequent = pObj?.type !== 'guest' ? yCnt >= 2 : (yCnt >= 3 || e.gamesPlayed >= 2);
-      return e.wins > 0 && e.gamesPlayed >= minAwardGames && isFrequent;
-    })
-    .sort((a, b) => b.winRate - a.winRate || b.gamesPlayed - a.gamesPlayed || b.profit - a.profit)[0];
+          const yCnt = yearGpCounts.get(playerId) || 0;
+          const isGuestOr1Game = pObj?.type === 'guest' || yCnt <= 1;
+          const atRank = allHistoricalProfits.filter(v => v > gp.profit).length + 1;
+          // 1-game cameo/guest only qualifies for bigHit if it's a top 3 all-time single win in club history
+          const allowHit = !isGuestOr1Game || atRank <= 3;
+          if (allowHit && (!globalBigHit || gp.profit > globalBigHit.profit)) {
+            globalBigHit = { playerName, profit: Math.round(gp.profit), date: gDate };
+          }
+        } else {
+          curStreak = 0;
+        }
+      }
 
-  // 2. Hot streak (longest win streak in period across regular/frequent players)
-  const streakCandidate = [...allPlayerEntries]
-    .filter(e => {
-      const pObj = playerMap.get(e.playerId);
-      const yCnt = yearGpCounts.get(e.playerId) || 0;
-      const isFrequent = pObj?.type !== 'guest' ? yCnt >= 2 : (yCnt >= 3 || e.gamesPlayed >= 2);
-      return e.longestWinStreak >= 2 && isFrequent;
-    })
-    .sort((a, b) => b.longestWinStreak - a.longestWinStreak || b.profit - a.profit)[0];
+      const gamesPlayed = sortedGps.length;
+      const winRate = gamesPlayed > 0 ? Math.round((wins / gamesPlayed) * 100) : 0;
+      const avgProfit = gamesPlayed > 0 ? Math.round(profit / gamesPlayed) : 0;
 
-  // 3. Rebuy King (highest average rebuys per game among active players)
-  const eligibleForRebuy = rankedList.filter(e => {
-    const pObj = playerMap.get(e.playerId);
-    const yCnt = yearGpCounts.get(e.playerId) || 0;
-    const isFrequent = pObj?.type !== 'guest' ? yCnt >= 2 : (yCnt >= 3 || e.gamesPlayed >= 2);
-    return e.totalRebuys > 0 && e.gamesPlayed >= (periodType === 'month' ? 2 : 3) && isFrequent;
-  });
-  const atmCandidate = [...eligibleForRebuy].sort((a, b) => {
-    const aAvg = a.totalRebuys / a.gamesPlayed;
-    const bAvg = b.totalRebuys / b.gamesPlayed;
-    return bAvg - aAvg || b.totalRebuys - a.totalRebuys || a.profit - b.profit;
-  })[0];
-  const atmAvgRebuys = atmCandidate && atmCandidate.gamesPlayed > 0
-    ? Math.round((atmCandidate.totalRebuys / atmCandidate.gamesPlayed) * 10) / 10
-    : 0;
+      allPlayerEntries.push({
+        playerId,
+        playerName,
+        profit: Math.round(profit),
+        gamesPlayed,
+        wins,
+        winRate,
+        avgProfit,
+        totalRebuys: Math.round(pRebuys * 10) / 10,
+        totalInvested: Math.round(pRebuys * rebuyValue),
+        bestSingleWin: Math.round(bestSingleWin),
+        bestSingleWinDate,
+        longestWinStreak,
+        rank: 0,
+      });
+    }
 
-  // 4. Fourth Award - guarantees a DISTINCT player from the Sniper
-  let fourthAward: FourthAward | undefined;
-  const distinctStreakCandidate = [...allPlayerEntries]
-    .filter(e => {
-      const pObj = playerMap.get(e.playerId);
-      const yCnt = yearGpCounts.get(e.playerId) || 0;
-      const isFrequent = pObj?.type !== 'guest' ? yCnt >= 2 : (yCnt >= 3 || e.gamesPlayed >= 2);
-      return e.playerName !== sniperCandidate?.playerName && e.longestWinStreak >= 2 && isFrequent;
-    })
-    .sort((a, b) => b.longestWinStreak - a.longestWinStreak || b.profit - a.profit)[0];
+    // Filter active players (meeting 33% attendance threshold)
+    const activeEntries = allPlayerEntries
+      .filter(e => e.gamesPlayed >= activeThreshold)
+      .sort((a, b) => b.profit - a.profit || b.wins - a.wins);
 
-  if (distinctStreakCandidate) {
-    fourthAward = {
-      type: 'hotStreak',
-      icon: '🔥',
-      title: 'הרצף החם',
-      playerName: distinctStreakCandidate.playerName,
-      subtitle: `${distinctStreakCandidate.longestWinStreak} ניצחונות ברצף`,
-      profit: distinctStreakCandidate.profit,
-    };
-  } else {
-    const topAvgCandidate = [...rankedList]
+    const nonActiveEntries = allPlayerEntries
+      .filter(e => e.gamesPlayed < activeThreshold)
+      .sort((a, b) => b.profit - a.profit || b.wins - a.wins);
+
+    // Fallback if somehow no one met threshold
+    const rankedList = activeEntries.length > 0
+      ? activeEntries
+      : [...allPlayerEntries].sort((a, b) => b.profit - a.profit);
+
+    rankedList.forEach((e, idx) => {
+      e.rank = idx + 1;
+    });
+
+    const podium = rankedList.slice(0, 3);
+
+    // Awards - Enforce that awards belong to regular players with sufficient games (never 1-game cameos)
+    const minAwardGames = periodType === 'month' ? Math.max(2, activeThreshold) : Math.max(3, activeThreshold);
+
+    // 1. Sniper (highest win rate among active players with >= minAwardGames; frequent guests eligible)
+    const sniperCandidate = [...rankedList]
       .filter(e => {
         const pObj = playerMap.get(e.playerId);
         const yCnt = yearGpCounts.get(e.playerId) || 0;
         const isFrequent = pObj?.type !== 'guest' ? yCnt >= 2 : (yCnt >= 3 || e.gamesPlayed >= 2);
-        return e.playerName !== sniperCandidate?.playerName && e.avgProfit > 0 && e.gamesPlayed >= minAwardGames && isFrequent;
+        return e.wins > 0 && e.gamesPlayed >= minAwardGames && isFrequent;
       })
-      .sort((a, b) => b.avgProfit - a.avgProfit)[0];
+      .sort((a, b) => b.winRate - a.winRate || b.gamesPlayed - a.gamesPlayed || b.profit - a.profit)[0];
 
-    if (topAvgCandidate) {
+    // 2. Hot streak (longest win streak in period across regular/frequent players)
+    const streakCandidate = [...allPlayerEntries]
+      .filter(e => {
+        const pObj = playerMap.get(e.playerId);
+        const yCnt = yearGpCounts.get(e.playerId) || 0;
+        const isFrequent = pObj?.type !== 'guest' ? yCnt >= 2 : (yCnt >= 3 || e.gamesPlayed >= 2);
+        return e.longestWinStreak >= 2 && isFrequent;
+      })
+      .sort((a, b) => b.longestWinStreak - a.longestWinStreak || b.profit - a.profit)[0];
+
+    // 3. Rebuy King (highest average rebuys per game among active players)
+    const eligibleForRebuy = rankedList.filter(e => {
+      const pObj = playerMap.get(e.playerId);
+      const yCnt = yearGpCounts.get(e.playerId) || 0;
+      const isFrequent = pObj?.type !== 'guest' ? yCnt >= 2 : (yCnt >= 3 || e.gamesPlayed >= 2);
+      return e.totalRebuys > 0 && e.gamesPlayed >= (periodType === 'month' ? 2 : 3) && isFrequent;
+    });
+    const atmCandidate = [...eligibleForRebuy].sort((a, b) => {
+      const aAvg = a.totalRebuys / a.gamesPlayed;
+      const bAvg = b.totalRebuys / b.gamesPlayed;
+      return bAvg - aAvg || b.totalRebuys - a.totalRebuys || a.profit - b.profit;
+    })[0];
+    const atmAvgRebuys = atmCandidate && atmCandidate.gamesPlayed > 0
+      ? Math.round((atmCandidate.totalRebuys / atmCandidate.gamesPlayed) * 10) / 10
+      : 0;
+
+    // 4. Fourth Award - guarantees a DISTINCT player from the Sniper
+    let fourthAward: FourthAward | undefined;
+    const distinctStreakCandidate = [...allPlayerEntries]
+      .filter(e => {
+        const pObj = playerMap.get(e.playerId);
+        const yCnt = yearGpCounts.get(e.playerId) || 0;
+        const isFrequent = pObj?.type !== 'guest' ? yCnt >= 2 : (yCnt >= 3 || e.gamesPlayed >= 2);
+        return e.playerName !== sniperCandidate?.playerName && e.longestWinStreak >= 2 && isFrequent;
+      })
+      .sort((a, b) => b.longestWinStreak - a.longestWinStreak || b.profit - a.profit)[0];
+
+    if (distinctStreakCandidate) {
       fourthAward = {
-        type: 'topAverage',
-        icon: '⚡',
-        title: 'מלך היציבות',
-        playerName: topAvgCandidate.playerName,
-        subtitle: `+₪${topAvgCandidate.avgProfit} ממוצע לערב (${topAvgCandidate.gamesPlayed} מש׳)`,
-        profit: topAvgCandidate.profit,
+        type: 'hotStreak',
+        icon: '🔥',
+        title: 'הרצף החם',
+        playerName: distinctStreakCandidate.playerName,
+        subtitle: `${distinctStreakCandidate.longestWinStreak} ניצחונות ברצף`,
+        profit: distinctStreakCandidate.profit,
       };
     } else {
-      const ironCandidate = [...allPlayerEntries]
+      const topAvgCandidate = [...rankedList]
         .filter(e => {
           const pObj = playerMap.get(e.playerId);
           const yCnt = yearGpCounts.get(e.playerId) || 0;
           const isFrequent = pObj?.type !== 'guest' ? yCnt >= 2 : (yCnt >= 3 || e.gamesPlayed >= 2);
-          return e.playerName !== sniperCandidate?.playerName && isFrequent;
+          return e.playerName !== sniperCandidate?.playerName && e.avgProfit > 0 && e.gamesPlayed >= minAwardGames && isFrequent;
         })
-        .sort((a, b) => b.gamesPlayed - a.gamesPlayed || b.profit - a.profit)[0];
+        .sort((a, b) => b.avgProfit - a.avgProfit)[0];
 
-      if (ironCandidate) {
+      if (topAvgCandidate) {
         fourthAward = {
-          type: 'ironAttendance',
-          icon: '🛡️',
-          title: 'עוגן ההתייצבות',
-          playerName: ironCandidate.playerName,
-          subtitle: `${ironCandidate.gamesPlayed} משחקים מלאים בתקופה`,
-          profit: ironCandidate.profit,
+          type: 'topAverage',
+          icon: '⚡',
+          title: 'מלך היציבות',
+          playerName: topAvgCandidate.playerName,
+          subtitle: `${fmtSignedShekel(topAvgCandidate.avgProfit)} ממוצע לערב (${topAvgCandidate.gamesPlayed} מש׳)`,
+          profit: topAvgCandidate.profit,
         };
+      } else {
+        const ironCandidate = [...allPlayerEntries]
+          .filter(e => {
+            const pObj = playerMap.get(e.playerId);
+            const yCnt = yearGpCounts.get(e.playerId) || 0;
+            const isFrequent = pObj?.type !== 'guest' ? yCnt >= 2 : (yCnt >= 3 || e.gamesPlayed >= 2);
+            return e.playerName !== sniperCandidate?.playerName && isFrequent;
+          })
+          .sort((a, b) => b.gamesPlayed - a.gamesPlayed || b.profit - a.profit)[0];
+
+        if (ironCandidate) {
+          fourthAward = {
+            type: 'ironAttendance',
+            icon: '🛡️',
+            title: 'עוגן ההתייצבות',
+            playerName: ironCandidate.playerName,
+            subtitle: `${ironCandidate.gamesPlayed} משחקים מלאים בתקופה`,
+            profit: ironCandidate.profit,
+          };
+        }
       }
     }
-  }
 
-  // Peak attendance in single game
-  let maxPlayersInGame = 0;
-  for (const g of periodGames) {
-    const cnt = periodGP.filter(gp => gp.gameId === g.id).length;
-    if (cnt > maxPlayersInGame) maxPlayersInGame = cnt;
-  }
-
-  // Labels
-  let shortLabel = `${year}`;
-  let title = `סיכום עונת ${year}`;
-  if (periodType === 'month' && month) {
-    const mName = HEBREW_MONTHS[month - 1] || '';
-    shortLabel = `${mName} ${year}`;
-    title = `סיכום חודש ${mName} ${year}`;
-  } else if (periodType === 'h1') {
-    shortLabel = `חציון א׳ ${year}`;
-    title = `סיכום חציון א׳ ${year}`;
-  } else if (periodType === 'h2') {
-    shortLabel = `חציון ב׳ ${year}`;
-    title = `סיכום חציון ב׳ ${year}`;
-  }
-
-  // Deterministic highlights (always accurate, instant fallback or companion to AI)
-  const highlights: string[] = [];
-  if (podium[0]) {
-    const champ = podium[0];
-    const diff = podium[1] ? champ.profit - podium[1].profit : 0;
-    if (podium[1] && diff <= 100) {
-      highlights.push(`קרב צמוד בפסגה: ${champ.playerName} קטף את המקום הראשון בפער של ₪${diff} בלבד מ-${podium[1].playerName}!`);
-    } else {
-      highlights.push(`דומיננטיות בפסגה: ${champ.playerName} סיים במקום הראשון עם רווח נקי של ₪${champ.profit.toLocaleString('he-IL')} ב-${champ.gamesPlayed} משחקים.`);
+    // Peak attendance in single game
+    let maxPlayersInGame = 0;
+    for (const g of periodGames) {
+      const cnt = periodGP.filter(gp => gp.gameId === g.id).length;
+      if (cnt > maxPlayersInGame) maxPlayersInGame = cnt;
     }
-  }
-  if (sniperCandidate && sniperCandidate.winRate >= 60) {
-    highlights.push(`אחוזי פגיעה קטלניים: ${sniperCandidate.playerName} רשם ${sniperCandidate.winRate}% הצלחה (${sniperCandidate.wins} ניצחונות מתוך ${sniperCandidate.gamesPlayed} ערבים).`);
-  }
-  if (globalBigHit && globalBigHit.profit > 0) {
-    highlights.push(`הניצחון הגדול של התקופה: ${globalBigHit.playerName} התפוצץ עם +₪${globalBigHit.profit.toLocaleString('he-IL')} בערב אחד (${globalBigHit.date}).`);
-  }
-  if (atmCandidate) {
-    if (atmCandidate.profit > 0) {
-      highlights.push(`מלך הריבאי שלא מוותר: ${atmCandidate.playerName} רשם ממוצע של ${atmAvgRebuys} קניות למשחק (סה״כ ${atmCandidate.totalRebuys} ב-${atmCandidate.gamesPlayed} מש׳) והצליח לסיים ברווח נקי של +₪${atmCandidate.profit.toLocaleString('he-IL')}!`);
-    } else {
-      highlights.push(`מלך הריבאי והאקשן: ${atmCandidate.playerName} הזרים לקופה ממוצע של ${atmAvgRebuys} קניות למשחק (סה״כ ${atmCandidate.totalRebuys} ב-${atmCandidate.gamesPlayed} מש׳, ₪${atmCandidate.totalInvested.toLocaleString('he-IL')}) שהקפיצו את האקשן בשולחן.`);
+
+    // Labels
+    let shortLabel = `${year}`;
+    let title = `סיכום עונת ${year}`;
+    if (periodType === 'month' && month) {
+      const mName = HEBREW_MONTHS[month - 1] || '';
+      shortLabel = `${mName} ${year}`;
+      title = `סיכום חודש ${mName} ${year}`;
+    } else if (periodType === 'h1') {
+      shortLabel = `חציון א׳ ${year}`;
+      title = `סיכום חציון א׳ ${year}`;
+    } else if (periodType === 'h2') {
+      shortLabel = `חציון ב׳ ${year}`;
+      title = `סיכום חציון ב׳ ${year}`;
     }
-  }
 
-  const avgPlayersPerGame = periodGames.length > 0
-    ? Math.round((periodGP.length / periodGames.length) * 10) / 10
-    : 0;
-  const profitablePlayersCount = allPlayerEntries.filter(e => e.profit > 0).length;
-
-  const records = detectPeriodRecords(
-    periodGames,
-    periodGP,
-    allGames,
-    allGP,
-    playerMap,
-    periodType,
-    year,
-    month,
-    yearGpCounts
-  );
-
-  const soloRecordPlayerIds = new Set<string>();
-  records.forEach(r => {
-    if (r.playerName && !r.playerName.includes(',')) {
-      const p = [...playerMap.values()].find(x => x.name === r.playerName);
-      if (p) soloRecordPlayerIds.add(p.id);
+    // Deterministic highlights (always accurate, instant fallback or companion to AI)
+    const highlights: string[] = [];
+    if (podium[0]) {
+      const champ = podium[0];
+      const diff = podium[1] ? champ.profit - podium[1].profit : 0;
+      if (podium[1] && diff <= 100) {
+        highlights.push(`קרב צמוד בפסגה: ${champ.playerName} קטף את המקום הראשון בפער של ₪${diff} בלבד מ-${podium[1].playerName}!`);
+      } else {
+        highlights.push(`דומיננטיות בפסגה: ${champ.playerName} סיים במקום הראשון עם רווח נקי של ₪${champ.profit.toLocaleString('he-IL')} ב-${champ.gamesPlayed} משחקים.`);
+      }
     }
-  });
-
-  const stories = detectPeriodStories(
-    periodGames,
-    periodGP,
-    allGames,
-    allGP,
-    playerMap,
-    rankedList,
-    podium[0],
-    periodType,
-    year,
-    month,
-    soloRecordPlayerIds,
-    yearGpCounts
-  );
-
-  const coreRegularMap = new Map<string, {
-    playerId: string;
-    playerName: string;
-    gamesPlayed: number;
-    profit: number;
-    winRate: number;
-    totalRebuys: number;
-    status: string;
-  }>();
-
-  allPlayers.forEach(p => {
-    const isGuest = p.type === 'guest';
-    const yCnt = yearGpCounts.get(p.id) || 0;
-    const atCnt = allTimeGpCounts.get(p.id) || 0;
-    // Core members or frequent guests who attended many games
-    const isCore = (!isGuest && (yCnt >= 3 || (atCnt >= 15 && yCnt >= 1))) || (isGuest && (yCnt >= 3 || atCnt >= 15));
-    if (!isCore) return;
-
-    const pEntry = allPlayerEntries.find(e => e.playerId === p.id);
-    const gamesPlayed = pEntry ? pEntry.gamesPlayed : 0;
-    const profit = pEntry ? pEntry.profit : 0;
-    const winRate = pEntry ? pEntry.winRate : 0;
-    const totalRebuys = pEntry ? pEntry.totalRebuys : 0;
-    const status = gamesPlayed === 0
-      ? 'נעדר ולא שיחק כלל בתקופה זו (0 משחקים)'
-      : `${gamesPlayed} משחקים, ${profit >= 0 ? '+' : ''}₪${profit} (${winRate}% הצלחה, ${totalRebuys} קניות)`;
-
-    // Deduplicate by name if multiple player records exist with same name
-    const existing = coreRegularMap.get(p.name);
-    if (!existing || gamesPlayed > existing.gamesPlayed) {
-      coreRegularMap.set(p.name, {
-        playerId: p.id,
-        playerName: p.name,
-        gamesPlayed,
-        profit,
-        winRate,
-        totalRebuys,
-        status,
-      });
+    if (sniperCandidate && sniperCandidate.winRate >= 60) {
+      highlights.push(`אחוזי פגיעה קטלניים: ${sniperCandidate.playerName} רשם ${sniperCandidate.winRate}% הצלחה (${sniperCandidate.wins} ניצחונות מתוך ${sniperCandidate.gamesPlayed} ערבים).`);
     }
-  });
+    if (globalBigHit && globalBigHit.profit > 0) {
+      highlights.push(`הניצחון הגדול של התקופה: ${globalBigHit.playerName} התפוצץ עם ${fmtSignedShekel(globalBigHit.profit)} בערב אחד (${globalBigHit.date}).`);
+    }
+    if (atmCandidate) {
+      if (atmCandidate.profit > 0) {
+        highlights.push(`מלך הריבאי שלא מוותר: ${atmCandidate.playerName} רשם ממוצע של ${atmAvgRebuys} קניות למשחק (סה״כ ${atmCandidate.totalRebuys} ב-${atmCandidate.gamesPlayed} מש׳) והצליח לסיים ברווח נקי של ${fmtSignedShekel(atmCandidate.profit)}!`);
+      } else {
+        highlights.push(`מלך הריבאי והאקשן: ${atmCandidate.playerName} הזרים לקופה ממוצע של ${atmAvgRebuys} קניות למשחק (סה״כ ${atmCandidate.totalRebuys} ב-${atmCandidate.gamesPlayed} מש׳, ${fmtShekel(atmCandidate.totalInvested)}) שהקפיצו את האקשן בשולחן.`);
+      }
+    }
 
-  const regularPlayersSummary = [...coreRegularMap.values()]
-    .sort((a, b) => b.gamesPlayed - a.gamesPlayed || b.profit - a.profit);
+    const avgPlayersPerGame = periodGames.length > 0
+      ? Math.round((periodGP.length / periodGames.length) * 10) / 10
+      : 0;
+    const profitablePlayersCount = allPlayerEntries.filter(e => e.profit > 0).length;
 
-  return {
-    periodKey: buildPeriodKey(periodType, year, month),
-    periodType,
-    year,
-    month,
-    title,
-    shortLabel,
-    isCompletedPeriod: isPeriodCompleted(periodType, year, month),
-    gamesCount: periodGames.length,
-    totalUniquePlayers: allPlayerEntries.length,
-    activeThreshold,
-    nonActivePlayers: nonActiveEntries,
-    regularPlayersSummary,
-    totalPot,
-    totalRebuys: Math.round(totalRebuys * 10) / 10,
-    avgPotPerGame,
-    avgPlayersPerGame,
-    maxPlayersInGame,
-    profitablePlayersCount,
-    topLocation,
-    biggestGamePot,
-    podium,
-    allRanked: rankedList,
-    records,
-    stories,
-    awards: {
-      sniper: sniperCandidate
-        ? {
+    const records = detectPeriodRecords(
+      periodGames,
+      periodGP,
+      allGames,
+      allGP,
+      playerMap,
+      periodType,
+      year,
+      month,
+      yearGpCounts
+    );
+
+    const soloRecordPlayerIds = new Set<string>();
+    records.forEach(r => {
+      if (r.playerId) {
+        soloRecordPlayerIds.add(r.playerId);
+      } else if (r.playerName && !r.playerName.includes(',')) {
+        const p = [...playerMap.values()].find(x => x.name === r.playerName);
+        if (p) soloRecordPlayerIds.add(p.id);
+      }
+    });
+
+    const stories = detectPeriodStories(
+      periodGames,
+      periodGP,
+      allGames,
+      allGP,
+      playerMap,
+      rankedList,
+      podium[0],
+      periodType,
+      year,
+      month,
+      soloRecordPlayerIds,
+      yearGpCounts
+    );
+
+    const coreRegularMap = new Map<string, {
+      playerId: string;
+      playerName: string;
+      gamesPlayed: number;
+      profit: number;
+      winRate: number;
+      totalRebuys: number;
+      status: string;
+    }>();
+
+    allPlayers.forEach(p => {
+      const isGuest = p.type === 'guest';
+      const yCnt = yearGpCounts.get(p.id) || 0;
+      const atCnt = allTimeGpCounts.get(p.id) || 0;
+      // Core members or frequent guests who attended many games
+      const isCore = (!isGuest && (yCnt >= 3 || (atCnt >= 15 && yCnt >= 1))) || (isGuest && (yCnt >= 3 || atCnt >= 15));
+      if (!isCore) return;
+
+      const pEntry = allPlayerEntries.find(e => e.playerId === p.id);
+      const gamesPlayed = pEntry ? pEntry.gamesPlayed : 0;
+      const profit = pEntry ? pEntry.profit : 0;
+      const winRate = pEntry ? pEntry.winRate : 0;
+      const totalRebuys = pEntry ? pEntry.totalRebuys : 0;
+      const status = gamesPlayed === 0
+        ? 'נעדר ולא שיחק כלל בתקופה זו (0 משחקים)'
+        : `${gamesPlayed} משחקים, ${fmtSignedShekel(profit)} (${winRate}% הצלחה, ${totalRebuys} קניות)`;
+
+      // Deduplicate by name if multiple player records exist with same name
+      const existing = coreRegularMap.get(p.name);
+      if (!existing || gamesPlayed > existing.gamesPlayed) {
+        coreRegularMap.set(p.name, {
+          playerId: p.id,
+          playerName: p.name,
+          gamesPlayed,
+          profit,
+          winRate,
+          totalRebuys,
+          status,
+        });
+      }
+    });
+
+    const regularPlayersSummary = [...coreRegularMap.values()]
+      .sort((a, b) => b.gamesPlayed - a.gamesPlayed || b.profit - a.profit);
+
+    return {
+      periodKey: buildPeriodKey(periodType, year, month),
+      periodType,
+      year,
+      month,
+      title,
+      shortLabel,
+      isCompletedPeriod: isPeriodCompleted(periodType, year, month),
+      gamesCount: periodGames.length,
+      totalUniquePlayers: allPlayerEntries.length,
+      activeThreshold,
+      nonActivePlayers: nonActiveEntries,
+      regularPlayersSummary,
+      totalPot,
+      totalRebuys: Math.round(totalRebuys * 10) / 10,
+      avgPotPerGame,
+      avgPlayersPerGame,
+      maxPlayersInGame,
+      profitablePlayersCount,
+      topLocation,
+      biggestGamePot,
+      podium,
+      allRanked: rankedList,
+      records,
+      stories,
+      awards: {
+        sniper: sniperCandidate
+          ? {
             playerName: sniperCandidate.playerName,
             winRate: sniperCandidate.winRate,
             wins: sniperCandidate.wins,
             games: sniperCandidate.gamesPlayed,
             profit: sniperCandidate.profit,
           }
-        : undefined,
-      bigHit: globalBigHit,
-      hotStreak: streakCandidate
-        ? {
+          : undefined,
+        bigHit: globalBigHit,
+        hotStreak: streakCandidate
+          ? {
             playerName: streakCandidate.playerName,
             streak: streakCandidate.longestWinStreak,
             profit: streakCandidate.profit,
           }
-        : undefined,
-      fourthAward,
-      atm: atmCandidate
-        ? {
+          : undefined,
+        fourthAward,
+        atm: atmCandidate
+          ? {
             playerName: atmCandidate.playerName,
             totalRebuys: atmCandidate.totalRebuys,
             avgRebuys: atmAvgRebuys,
@@ -1664,10 +1900,10 @@ export function computePeriodRecap(
             games: atmCandidate.gamesPlayed,
             profit: atmCandidate.profit,
           }
-        : undefined,
-    },
-    deterministicHighlights: highlights,
-  };
+          : undefined,
+      },
+      deterministicHighlights: highlights,
+    };
   } catch (err) {
     console.warn('computePeriodRecap failed:', err);
     return null;
@@ -1676,6 +1912,8 @@ export function computePeriodRecap(
 
 /**
  * Returns the most recently completed month that has at least 1 completed game.
+ * Includes the current calendar month once all configured game nights in the month have passed
+ * and no active poll is scheduled for the remainder of the month.
  */
 export function getLatestCompletedMonthPeriod(providedGames?: Game[]): { year: number; month: number; label: string } | null {
   try {
@@ -1687,6 +1925,7 @@ export function getLatestCompletedMonthPeriod(providedGames?: Game[]): { year: n
     const now = new Date();
     const curY = now.getFullYear();
     const curM = now.getMonth() + 1;
+    const currentMonthDone = isMonthEffectivelyCompleted(curY, curM, now);
 
     const ymSet = new Set<string>();
     for (const g of completedGames) {
@@ -1695,8 +1934,8 @@ export function getLatestCompletedMonthPeriod(providedGames?: Game[]): { year: n
       const y = d.getFullYear();
       const m = d.getMonth() + 1;
       if (isNaN(y) || isNaN(m)) continue;
-      // Completed months only (strictly before current calendar month)
-      if (y < curY || (y === curY && m < curM)) {
+      // Completed months: strictly before current calendar month, OR current month if effectively finished
+      if (y < curY || (y === curY && (m < curM || (m === curM && currentMonthDone)))) {
         ymSet.add(`${y}-${String(m).padStart(2, '0')}`);
       }
     }
@@ -1923,10 +2162,6 @@ export function computeAllPlayerTrophies(): Map<string, PlayerTrophyCabinet> {
     playerMonthGames.set(k, (playerMonthGames.get(k) || 0) + 1);
   }
 
-  const now = new Date();
-  const curY = now.getFullYear();
-  const curM = now.getMonth() + 1;
-
   // Discover all years with games
   const yearsSet = new Set<number>();
   for (const g of games) {
@@ -1942,9 +2177,9 @@ export function computeAllPlayerTrophies(): Map<string, PlayerTrophyCabinet> {
     const h1Recap = computePeriodRecap('h1', y, undefined, preloaded);
     const h2Recap = computePeriodRecap('h2', y, undefined, preloaded);
 
-    const yearCompleted = y < curY;
-    const h1Completed = y < curY || (y === curY && curM > 6);
-    const h2Completed = y < curY;
+    const yearCompleted = isPeriodCompleted('year', y);
+    const h1Completed = isPeriodCompleted('h1', y);
+    const h2Completed = isPeriodCompleted('h2', y);
 
     // Award yearly & half-year titles (require >= 4 games for year/half to be official)
     if (yearCompleted && yearRecap && yearRecap.gamesCount >= 4) {
@@ -1983,7 +2218,7 @@ export function computeAllPlayerTrophies(): Map<string, PlayerTrophyCabinet> {
       const mRecap = computePeriodRecap('month', y, m, preloaded);
       monthRecaps.push(mRecap);
 
-      const mCompleted = y < curY || (y === curY && m < curM);
+      const mCompleted = isPeriodCompleted('month', y, m);
       if (mCompleted && mRecap && mRecap.gamesCount >= 1) {
         if (
           !latestCompletedRecap ||
@@ -2068,7 +2303,7 @@ export function computeAllPlayerTrophies(): Map<string, PlayerTrophyCabinet> {
 
         if (playedAny > 0) playedInYear = true;
 
-        const mCompleted = y < curY || (y === curY && m < curM);
+        const mCompleted = isPeriodCompleted('month', y, m);
         const profit = pAny ? pAny.profit : 0;
         const rank = pRanked ? pRanked.rank : null;
 

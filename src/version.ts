@@ -4,7 +4,7 @@
  * Last deploy trigger: 2026-04-20-v2
  */
 
-export const APP_VERSION = '6.44.11';
+export const APP_VERSION = '6.44.12';
 
 export interface ChangelogEntry {
   version: string;
@@ -14,10 +14,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    version: '6.44.11',
-    date: '2026-11-22',
+    version: '6.44.12',
+    date: '2026-11-29',
     changes: [
-      '⏳ קידום אוטומטי מהמתנה בסיום הצבעת הקבועים',
+      '🔭 כרטיס תחזית ומצב חודש חדש עם שיתוף לוואטסאפ',
+      '🎬 מעבר אוטומטי לסיכום חודש בסיום משחקי החודש',
+      '🏆 זיהוי שיאי כל הזמנים בחודש ובערב בודד',
+      '↔️ תיקון כיוון סימני פלוס ומינוס והתאמה לסלולר',
     ],
   },
   {

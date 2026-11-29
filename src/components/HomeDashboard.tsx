@@ -35,7 +35,9 @@ import { verbForName } from '../utils/hebrewGender';
 import { usePermissions } from '../App';
 import { canViewerVoteNow } from '../utils/pollAccess';
 import { getLatestCompletedMonthPeriod } from '../utils/periodRecap';
+import { getTargetOutlookMonthPeriod } from '../utils/periodOutlook';
 const PeriodRecapModal = lazy(() => import('./PeriodRecapModal'));
+const PeriodOutlookModal = lazy(() => import('./PeriodOutlookModal'));
 
 // ─── Design tokens ──────────────────────────────────────────────────────
 // Every dashboard card MUST consume these instead of hard-coding sizes,
@@ -558,7 +560,24 @@ export function HomeDashboard({ playerName, playerStats, isAdmin, trainingEnable
   };
 
   const [recapModal, setRecapModal] = useState<{ year: number; month: number } | null>(null);
+  const [outlookModal, setOutlookModal] = useState<{ year: number; month: number } | null>(null);
   const latestCompletedMonth = useMemo(() => getLatestCompletedMonthPeriod(allGames), [allGames]);
+  const targetOutlookMonth = useMemo(
+    () => (allGames.some(g => g.status === 'completed') ? getTargetOutlookMonthPeriod(allGames) : null),
+    [allGames]
+  );
+
+  // Silently pre-warm AI narratives for the latest completed month Recap and upcoming Month Outlook
+  // in the background so that when any user opens either modal, the commentary is already ready.
+  useEffect(() => {
+    if (!isAdmin || isObserver) return;
+    const timer = setTimeout(() => {
+      import('../utils/backgroundAI')
+        .then(m => m.ensurePeriodRecapAndOutlookPrewarmed())
+        .catch(() => {});
+    }, 1800);
+    return () => clearTimeout(timer);
+  }, [isAdmin, isObserver, latestCompletedMonth?.year, latestCompletedMonth?.month, targetOutlookMonth?.year, targetOutlookMonth?.month, allGames.filter(g => g.status === 'completed').length]);
 
   // Stagger delay (ms) between successive cards. Short enough that the
   // user perceives the page as instant, long enough that the cards
@@ -682,6 +701,12 @@ export function HomeDashboard({ playerName, playerStats, isAdmin, trainingEnable
             ? () => setRecapModal({ year: latestCompletedMonth.year, month: latestCompletedMonth.month })
             : undefined
         }
+        targetOutlookMonth={targetOutlookMonth}
+        onOpenNextMonthOutlook={
+          targetOutlookMonth
+            ? () => setOutlookModal({ year: targetOutlookMonth.year, month: targetOutlookMonth.month })
+            : undefined
+        }
       />
       {trainingEnabled && (
         <TrainingCard
@@ -712,6 +737,16 @@ export function HomeDashboard({ playerName, playerStats, isAdmin, trainingEnable
             initialPeriodType="month"
             initialYear={recapModal.year}
             initialMonth={recapModal.month}
+          />
+        </Suspense>
+      )}
+      {outlookModal && (
+        <Suspense fallback={null}>
+          <PeriodOutlookModal
+            isOpen={true}
+            onClose={() => setOutlookModal(null)}
+            initialYear={outlookModal.year}
+            initialMonth={outlookModal.month}
           />
         </Suspense>
       )}
@@ -2573,9 +2608,24 @@ interface LeaderboardProps extends SectionProps {
   onClick: () => void;
   latestCompletedMonth?: { year: number; month: number; label: string } | null;
   onOpenPrevMonthRecap?: () => void;
+  targetOutlookMonth?: { year: number; month: number; monthName: string; label: string; isFinale: boolean; isYearFinale: boolean; inProgress?: boolean } | null;
+  onOpenNextMonthOutlook?: () => void;
 }
 
-function LeaderboardCard({ order, step, t, games, gamePlayers, playerName, isSparseGroup, onClick, latestCompletedMonth, onOpenPrevMonthRecap }: LeaderboardProps) {
+function LeaderboardCard({
+  order,
+  step,
+  t,
+  games,
+  gamePlayers,
+  playerName,
+  isSparseGroup,
+  onClick,
+  latestCompletedMonth,
+  onOpenPrevMonthRecap,
+  targetOutlookMonth,
+  onOpenNextMonthOutlook,
+}: LeaderboardProps) {
   const { top3, monthLabel, hasAnyCompletedGames, monthGameCount, monthDistinctPlayers } = useMemo(() => {
     const now = new Date();
     const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
@@ -2691,34 +2741,80 @@ function LeaderboardCard({ order, step, t, games, gamePlayers, playerName, isSpa
     );
   }
 
-  const prevMonthRecapBtn = latestCompletedMonth && onOpenPrevMonthRecap ? (
-    <div style={{ marginTop: '0.5rem' }}>
-      <button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          onOpenPrevMonthRecap();
-        }}
-        style={{
-          width: '100%',
-          padding: '0.45rem 0.65rem',
-          borderRadius: '8px',
-          border: '1px solid rgba(59, 130, 246, 0.35)',
-          background: 'rgba(59, 130, 246, 0.12)',
-          color: '#60a5fa',
-          fontSize: '0.75rem',
-          fontWeight: 700,
-          cursor: 'pointer',
-          fontFamily: 'inherit',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: '0.35rem',
-        }}
-      >
-        <span>🎬</span>
-        <span>סיכום חודש {latestCompletedMonth.label}</span>
-      </button>
+  const hasRecapBtn = Boolean(latestCompletedMonth && onOpenPrevMonthRecap);
+  const hasOutlookBtn = Boolean(targetOutlookMonth && onOpenNextMonthOutlook);
+
+  const periodActionBtns = (hasRecapBtn || hasOutlookBtn) ? (
+    <div
+      style={{
+        marginTop: '0.5rem',
+        display: 'grid',
+        gridTemplateColumns: hasRecapBtn && hasOutlookBtn ? 'repeat(2, 1fr)' : '1fr',
+        gap: '0.4rem',
+      }}
+    >
+      {hasRecapBtn && latestCompletedMonth && onOpenPrevMonthRecap && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenPrevMonthRecap();
+          }}
+          style={{
+            width: '100%',
+            minWidth: 0,
+            padding: '0.45rem 0.35rem',
+            borderRadius: '8px',
+            border: '1px solid rgba(59, 130, 246, 0.35)',
+            background: 'rgba(59, 130, 246, 0.12)',
+            color: '#60a5fa',
+            fontSize: '0.69rem',
+            fontWeight: 700,
+            cursor: 'pointer',
+            fontFamily: 'inherit',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '0.28rem',
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+          }}
+        >
+          <span style={{ flexShrink: 0 }}>🎬</span>
+          <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>סיכום חודש {latestCompletedMonth.label}</span>
+        </button>
+      )}
+      {hasOutlookBtn && targetOutlookMonth && onOpenNextMonthOutlook && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenNextMonthOutlook();
+          }}
+          style={{
+            width: '100%',
+            minWidth: 0,
+            padding: '0.45rem 0.35rem',
+            borderRadius: '8px',
+            border: '1px solid rgba(59, 130, 246, 0.35)',
+            background: 'rgba(59, 130, 246, 0.12)',
+            color: '#60a5fa',
+            fontSize: '0.69rem',
+            fontWeight: 700,
+            cursor: 'pointer',
+            fontFamily: 'inherit',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '0.28rem',
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+          }}
+        >
+          <span style={{ flexShrink: 0 }}>{targetOutlookMonth.isFinale ? '🏆' : '🔭'}</span>
+          <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{targetOutlookMonth.inProgress ? `מצב החודש ${targetOutlookMonth.label}` : `לקראת חודש ${targetOutlookMonth.label}`}</span>
+        </button>
+      )}
     </div>
   ) : null;
 
@@ -2730,7 +2826,7 @@ function LeaderboardCard({ order, step, t, games, gamePlayers, playerName, isSpa
         icon="🏅"
         title={titleWithMonth}
         subtitle={t('home.leaderboard.empty')}
-        body={prevMonthRecapBtn}
+        body={periodActionBtns}
         onClick={onClick}
       />
     );
@@ -2895,7 +2991,7 @@ function LeaderboardCard({ order, step, t, games, gamePlayers, playerName, isSpa
       body={
         <>
           {body}
-          {prevMonthRecapBtn}
+          {periodActionBtns}
         </>
       }
       onClick={onClick}

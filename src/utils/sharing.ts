@@ -409,7 +409,8 @@ export const shareFiles = async (
   title?: string,
   text?: string,
 ): Promise<void> => {
-  if (navigator.share && navigator.canShare({ files })) {
+  if (files.length === 0) return;
+  if (navigator.share && typeof navigator.canShare === 'function' && navigator.canShare({ files })) {
     try {
       await navigator.share({
         files,
@@ -417,13 +418,22 @@ export const shareFiles = async (
         ...(text ? { text } : {}),
       });
       return;
-    } catch { /* user cancelled or error — fall through to download */ }
+    } catch (e) {
+      if (e instanceof DOMException && e.name === 'AbortError') return;
+      /* fall through to download all files */
+    }
   }
-  const url = URL.createObjectURL(files[0]);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = files[0].name;
-  a.click();
-  URL.revokeObjectURL(url);
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i];
+    const url = URL.createObjectURL(file);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = file.name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    if (i < files.length - 1) {
+      await new Promise(r => setTimeout(r, 180));
+    }
+  }
 };
 
