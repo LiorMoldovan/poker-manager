@@ -1966,6 +1966,7 @@ const he = {
   'schedule.fieldDefaultLocation': 'מיקום',
   'schedule.fieldDefaultLocationPlaceholder': 'למשל: בית של דני',
   'schedule.fieldTarget': 'יעד שחקנים',
+  'schedule.fieldStartTime': 'שעת התחלה',
   'schedule.fieldExpansionDelay': 'השהיית הרחבה (שעות)',
   'schedule.fieldAllowMaybe': 'אפשר תשובת "אעדכן"',
 
@@ -4789,6 +4790,7 @@ const en: Record<keyof typeof he, string> = {
   'schedule.fieldDefaultLocation': 'Default location',
   'schedule.fieldDefaultLocationPlaceholder': 'e.g. Danny\'s place',
   'schedule.fieldTarget': 'Target players',
+  'schedule.fieldStartTime': 'Start time',
   'schedule.fieldExpansionDelay': 'Expansion delay (hours)',
   'schedule.fieldAllowMaybe': 'Allow "I\'ll update" responses',
 

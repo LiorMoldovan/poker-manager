@@ -1018,7 +1018,7 @@ async function fetchAllRows(
   const PAGE = 1000;
   const all: Record<string, unknown>[] = [];
   let from = 0;
-  for (;;) {
+  for (; ;) {
     let q = supabase.from(table).select('*');
     if (filter) q = q.eq(filter.column, filter.value);
     const { data, error } = await q.range(from, from + PAGE - 1);
@@ -1096,7 +1096,7 @@ async function fetchByGameIds(
   const results = await Promise.all(idBatches.map(async (batch, idx) => {
     const collected: Record<string, unknown>[] = [];
     let from = 0;
-    for (;;) {
+    for (; ;) {
       const { data, error } = await supabase.from(table).select('*')
         .in(column, batch).range(from, from + PAGE - 1);
       if (error) {
@@ -1446,7 +1446,7 @@ export function cacheDeleteTTS(gameId: string): void {
     return;
   }
   state.ttsPools.delete(gameId);
-  supabase.from('tts_pools').delete().eq('game_id', gameId).then(null, () => {});
+  supabase.from('tts_pools').delete().eq('game_id', gameId).then(null, () => { });
 }
 
 // ── Player Traits ──
@@ -2234,6 +2234,7 @@ export interface PollMetaPatch {
   defaultLocation: string | null;
   allowMaybe: boolean;
   reminderEveningTime?: string | null;
+  dateTimes?: Record<string, string>;
 }
 
 export async function updatePollMetaRpc(pollId: string, patch: PollMetaPatch): Promise<void> {
@@ -2314,7 +2315,7 @@ export async function getMyVoteChangeNotifsRpc(groupId: string): Promise<boolean
 export async function setMyVoteChangeNotifsRpc(groupId: string, enabled: boolean): Promise<void> {
   const { error } = await supabase.rpc('set_my_vote_change_notifs', {
     p_group_id: groupId,
-    p_enabled:  enabled,
+    p_enabled: enabled,
   });
   if (error) throw error;
 }

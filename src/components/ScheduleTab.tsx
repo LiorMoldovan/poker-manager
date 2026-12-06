@@ -4105,6 +4105,18 @@ function EditPollModal(props: EditPollModalProps) {
   const [expansionDelay, setExpansionDelay] = useState(poll.expansionDelayHours);
   const [maybeHold, setMaybeHold] = useState(poll.maybeHoldHours ?? 48);
   const [allowMaybe, setAllowMaybe] = useState(poll.allowMaybe);
+  const activeDates = useMemo(
+    () => poll.dates.filter(d => !d.disabledAt),
+    [poll.dates],
+  );
+  const defaultStartTime = getSettings().scheduleDefaultTime || DEFAULT_GAME_TIME;
+  const initialStartTime = useMemo(() => {
+    const firstWithTime = activeDates.find(d => d.proposedTime);
+    return firstWithTime?.proposedTime
+      ? firstWithTime.proposedTime.slice(0, 5)
+      : defaultStartTime;
+  }, [activeDates, defaultStartTime]);
+  const [startTime, setStartTime] = useState(initialStartTime);
   const playerNameById = useMemo(
     () => new Map(getAllPlayers().map(p => [p.id, p.name])),
     [],
@@ -4285,6 +4297,12 @@ function EditPollModal(props: EditPollModalProps) {
           await adminReorderPollWaitlist(dId, orderedIds);
         }
       }
+      const changedDateTimes: Record<string, string> = {};
+      if (startTime !== initialStartTime) {
+        for (const d of activeDates) {
+          changedDateTimes[d.id] = startTime;
+        }
+      }
       await updatePollMeta(poll.id, {
         target: Math.floor(target),
         expansionDelay: Math.floor(expansionDelay),
@@ -4292,6 +4310,7 @@ function EditPollModal(props: EditPollModalProps) {
         note: note.trim() || null,
         defaultLocation: defaultLocation.trim() || null,
         allowMaybe,
+        dateTimes: Object.keys(changedDateTimes).length > 0 ? changedDateTimes : undefined,
       });
       // Notification side-effects (status flip to 'confirmed' on lower
       // target, retroactive target_filled when yes_count already meets
@@ -4463,11 +4482,20 @@ function EditPollModal(props: EditPollModalProps) {
           </div>
         </div>
 
-        {/* Target + expansion delay + maybe-hold row. Narrow flex basis so
-            all three numeric fields share a single line; the maybe-hold
-            explainer moves to the label's tooltip to keep the row compact. */}
-        <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap', alignItems: 'flex-start' }}>
-          <div style={{ flex: '1 1 90px', minWidth: 80 }}>
+        {/* Start time + Target + expansion delay + maybe-hold row.
+            Bottom-aligned (flex-end) so multi-line Hebrew labels on narrow
+            mobile screens keep all input boxes aligned; flex-wrap lets
+            fields flow cleanly onto a second row on small viewports. */}
+        <div style={{ display: 'flex', gap: 10, marginBottom: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+          {activeDates.length > 0 && (
+            <div style={{ flex: '0 0 auto' }}>
+              <label style={{ display: 'block', fontSize: 12, color: 'var(--text-muted)', marginBottom: 4 }}>
+                {t('schedule.fieldStartTime')}
+              </label>
+              <Time24Picker value={startTime} onChange={setStartTime} />
+            </div>
+          )}
+          <div style={{ flex: '1 1 84px', minWidth: 80 }}>
             <label style={{ display: 'block', fontSize: 12, color: 'var(--text-muted)', marginBottom: 4 }}>
               {t('schedule.fieldTarget')}
             </label>
