@@ -2251,6 +2251,13 @@ export async function updatePollMetaRpc(pollId: string, patch: PollMetaPatch): P
     p_reminder_evening_time: patch.reminderEveningTime ?? null,
   });
   if (error) throw error;
+  if (patch.dateTimes && Object.keys(patch.dateTimes).length > 0) {
+    const { error: timeErr } = await supabase.rpc('update_poll_date_times', {
+      p_poll_id: pollId,
+      p_date_times: patch.dateTimes,
+    });
+    if (timeErr) throw timeErr;
+  }
   await refreshPollsNow();
 }
 
