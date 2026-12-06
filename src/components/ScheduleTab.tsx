@@ -6931,19 +6931,30 @@ function Time24Picker({ value, onChange }: Time24PickerProps) {
 
   // Local draft state lets the user type freely (e.g. type "1" then "9" to
   // mean 19 — without React snapping the field to "01" mid-stream). We
-  // commit + clamp + pad on blur or Enter.
+  // also emit valid values immediately on change (tracking our own emit
+  // via ref so the sync effect doesn't snap the draft mid-typing) so
+  // clicking Save without blurring first still submits the typed time.
   const [hourDraft, setHourDraft] = useState(pad(validHour));
   const [minuteDraft, setMinuteDraft] = useState(pad(validMinute));
+  const lastEmittedRef = useRef<string | null>(null);
 
   // Re-sync drafts when the parent's value changes externally (e.g. a
   // settings reload). We deliberately depend only on `value`.
   useEffect(() => {
+    if (lastEmittedRef.current === value) {
+      lastEmittedRef.current = null;
+      return;
+    }
     setHourDraft(pad(validHour));
     setMinuteDraft(pad(validMinute));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
 
-  const emit = (h: number, m: number) => onChange(`${pad(h)}:${pad(m)}`);
+  const emit = (h: number, m: number) => {
+    const next = `${pad(h)}:${pad(m)}`;
+    lastEmittedRef.current = next;
+    onChange(next);
+  };
 
   const commitHour = () => {
     const n = Math.max(0, Math.min(23, parseInt(hourDraft, 10) || 0));
@@ -6972,7 +6983,15 @@ function Time24Picker({ value, onChange }: Time24PickerProps) {
         pattern="[0-9]*"
         maxLength={2}
         value={hourDraft}
-        onChange={(e) => setHourDraft(e.target.value.replace(/[^0-9]/g, ''))}
+        onChange={(e) => {
+          const raw = e.target.value.replace(/[^0-9]/g, '');
+          setHourDraft(raw);
+          if (raw.length > 0) {
+            const h = Math.max(0, Math.min(23, parseInt(raw, 10) || 0));
+            const m = Math.max(0, Math.min(59, parseInt(minuteDraft, 10) || 0));
+            emit(h, m);
+          }
+        }}
         onBlur={commitHour}
         onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
         onFocus={(e) => e.target.select()}
@@ -6987,7 +7006,15 @@ function Time24Picker({ value, onChange }: Time24PickerProps) {
         pattern="[0-9]*"
         maxLength={2}
         value={minuteDraft}
-        onChange={(e) => setMinuteDraft(e.target.value.replace(/[^0-9]/g, ''))}
+        onChange={(e) => {
+          const raw = e.target.value.replace(/[^0-9]/g, '');
+          setMinuteDraft(raw);
+          if (raw.length > 0) {
+            const h = Math.max(0, Math.min(23, parseInt(hourDraft, 10) || 0));
+            const m = Math.max(0, Math.min(59, parseInt(raw, 10) || 0));
+            emit(h, m);
+          }
+        }}
         onBlur={commitMinute}
         onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
         onFocus={(e) => e.target.select()}
