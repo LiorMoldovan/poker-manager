@@ -4,7 +4,7 @@
  * Last deploy trigger: 2026-04-20-v2
  */
 
-export const APP_VERSION = '6.45.0';
+export const APP_VERSION = '6.45.1';
 
 export interface ChangelogEntry {
   version: string;
@@ -13,6 +13,15 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '6.45.1',
+    date: '2026-12-27',
+    changes: [
+      '🏆 הצגת פודיומי עונה וחציון בארון הגביעים',
+      '📊 פירוט אחיד של רווח עונה וחציונים',
+      '🎯 שינוי תואר הצלף לאחוזי ניצחון',
+    ],
+  },
   {
     version: '6.45.0',
     date: '2026-12-27',

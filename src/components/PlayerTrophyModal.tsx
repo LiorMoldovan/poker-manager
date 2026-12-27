@@ -13,17 +13,11 @@ export const PlayerTrophyModal = ({
 }: PlayerTrophyModalProps) => {
   if (!cabinet) return null;
 
-  const podiumParts: string[] = [];
-  if (cabinet.yearlyPodiums > 0) podiumParts.push(`שנה: ${cabinet.yearlyPodiums}`);
-  if (cabinet.halfPodiums > 0) podiumParts.push(`חציון: ${cabinet.halfPodiums}`);
-  if (cabinet.monthlyPodiums > 0) podiumParts.push(`חודש: ${cabinet.monthlyPodiums}`);
-
   const coreHonors = [
     {
       icon: '👑',
       label: 'אליפויות עונה',
       count: cabinet.yearlyChamps.length,
-      detail: cabinet.yearlyChamps.length > 0 ? cabinet.yearlyChamps.join(', ') : '',
       color: '#fbbf24',
       bg: 'rgba(245, 158, 11, 0.12)',
       border: 'rgba(245, 158, 11, 0.35)',
@@ -32,7 +26,6 @@ export const PlayerTrophyModal = ({
       icon: '🏆',
       label: 'אליפויות חציון',
       count: cabinet.halfChamps.length,
-      detail: cabinet.halfChamps.length > 0 ? cabinet.halfChamps.join(', ') : '',
       color: '#f59e0b',
       bg: 'rgba(245, 158, 11, 0.08)',
       border: 'rgba(245, 158, 11, 0.25)',
@@ -41,7 +34,6 @@ export const PlayerTrophyModal = ({
       icon: '🥇',
       label: 'אליפויות חודש',
       count: cabinet.monthlyChamps,
-      detail: cabinet.monthlyChamps > 0 ? `${cabinet.monthlyChamps} חודשים` : '',
       color: '#eab308',
       bg: 'rgba(234, 179, 8, 0.1)',
       border: 'rgba(234, 179, 8, 0.28)',
@@ -50,7 +42,6 @@ export const PlayerTrophyModal = ({
       icon: '🏅',
       label: 'סה״כ פודיומים',
       count: cabinet.yearlyPodiums + cabinet.halfPodiums + cabinet.monthlyPodiums,
-      detail: podiumParts.join(' · '),
       color: '#38bdf8',
       bg: 'rgba(56, 189, 248, 0.1)',
       border: 'rgba(56, 189, 248, 0.25)',
@@ -181,11 +172,6 @@ export const PlayerTrophyModal = ({
                 <div style={{ fontSize: '0.66rem', fontWeight: 700, color: '#e2e8f0', marginTop: '0.05rem' }}>
                   {item.label}
                 </div>
-                {item.detail && (
-                  <div style={{ fontSize: '0.56rem', color: '#94a3b8', marginTop: '0.15rem', lineHeight: 1.2 }}>
-                    {item.detail}
-                  </div>
-                )}
               </div>
             ))}
           </div>
@@ -228,50 +214,126 @@ export const PlayerTrophyModal = ({
 
             const majorWins: MajorWin[] = [];
 
-            // 1. Year Championship
-            if (ym.isYearChamp) {
-              majorWins.push({
+            // 1. Season & Half-Year Podiums (1st, 2nd, 3rd)
+            const seasonPodiums: MajorWin[] = [];
+            const fmtProfit = (val: number) =>
+              `${val >= 0 ? '+' : '-'}₪${Math.abs(val).toLocaleString('he-IL')}`;
+
+            if (ym.yearPodiumRank === 1) {
+              seasonPodiums.push({
                 id: `year-${ym.year}`,
                 icon: '👑',
                 title: `אלוף עונת ${ym.year}`,
-                subtitle: `מקום ראשון שנתי · ${ym.yearProfit >= 0 ? '+' : ''}₪${ym.yearProfit.toLocaleString('he-IL')}`,
+                subtitle: `מקום ראשון שנתי · ${fmtProfit(ym.yearProfit)}`,
                 periodType: 'year',
                 year: ym.year,
                 color: '#fbbf24',
                 bg: 'linear-gradient(135deg, rgba(245, 158, 11, 0.18), rgba(245, 158, 11, 0.08))',
                 border: 'rgba(245, 158, 11, 0.45)',
               });
+            } else if (ym.yearPodiumRank === 2) {
+              seasonPodiums.push({
+                id: `year-podium-${ym.year}`,
+                icon: '🥈',
+                title: `סגן אלוף עונת ${ym.year}`,
+                subtitle: `מקום שני שנתי · ${fmtProfit(ym.yearProfit)}`,
+                periodType: 'year',
+                year: ym.year,
+                color: '#e2e8f0',
+                bg: 'linear-gradient(135deg, rgba(148, 163, 184, 0.16), rgba(148, 163, 184, 0.07))',
+                border: 'rgba(148, 163, 184, 0.4)',
+              });
+            } else if (ym.yearPodiumRank === 3) {
+              seasonPodiums.push({
+                id: `year-podium-${ym.year}`,
+                icon: '🥉',
+                title: `מקום 3 בעונת ${ym.year}`,
+                subtitle: `פודיום שנתי · ${fmtProfit(ym.yearProfit)}`,
+                periodType: 'year',
+                year: ym.year,
+                color: '#fdba74',
+                bg: 'linear-gradient(135deg, rgba(217, 119, 6, 0.16), rgba(217, 119, 6, 0.07))',
+                border: 'rgba(217, 119, 6, 0.4)',
+              });
             }
 
-            // 2. Half Championships
-            if (ym.isH1Champ) {
-              majorWins.push({
+            if (ym.h1PodiumRank === 1) {
+              seasonPodiums.push({
                 id: `h1-${ym.year}`,
                 icon: '🏆',
                 title: 'אלוף חציון א׳',
-                subtitle: `מקום ראשון בחציון הראשון ${ym.year}`,
+                subtitle: `מקום ראשון בחציון א׳${ym.h1Profit !== undefined ? ` · ${fmtProfit(ym.h1Profit)}` : ''}`,
                 periodType: 'h1',
                 year: ym.year,
                 color: '#fbbf24',
                 bg: 'rgba(245, 158, 11, 0.12)',
                 border: 'rgba(245, 158, 11, 0.35)',
               });
+            } else if (ym.h1PodiumRank === 2) {
+              seasonPodiums.push({
+                id: `h1-podium-${ym.year}`,
+                icon: '🥈',
+                title: 'סגן אלוף חציון א׳',
+                subtitle: `מקום שני בחציון א׳${ym.h1Profit !== undefined ? ` · ${fmtProfit(ym.h1Profit)}` : ''}`,
+                periodType: 'h1',
+                year: ym.year,
+                color: '#e2e8f0',
+                bg: 'rgba(148, 163, 184, 0.12)',
+                border: 'rgba(148, 163, 184, 0.35)',
+              });
+            } else if (ym.h1PodiumRank === 3) {
+              seasonPodiums.push({
+                id: `h1-podium-${ym.year}`,
+                icon: '🥉',
+                title: 'מקום 3 בחציון א׳',
+                subtitle: `פודיום בחציון א׳${ym.h1Profit !== undefined ? ` · ${fmtProfit(ym.h1Profit)}` : ''}`,
+                periodType: 'h1',
+                year: ym.year,
+                color: '#fdba74',
+                bg: 'rgba(217, 119, 6, 0.12)',
+                border: 'rgba(217, 119, 6, 0.35)',
+              });
             }
-            if (ym.isH2Champ) {
-              majorWins.push({
+
+            if (ym.h2PodiumRank === 1) {
+              seasonPodiums.push({
                 id: `h2-${ym.year}`,
                 icon: '🏆',
                 title: 'אלוף חציון ב׳',
-                subtitle: `מקום ראשון בחציון השני ${ym.year}`,
+                subtitle: `מקום ראשון בחציון ב׳${ym.h2Profit !== undefined ? ` · ${fmtProfit(ym.h2Profit)}` : ''}`,
                 periodType: 'h2',
                 year: ym.year,
                 color: '#fbbf24',
                 bg: 'rgba(245, 158, 11, 0.12)',
                 border: 'rgba(245, 158, 11, 0.35)',
               });
+            } else if (ym.h2PodiumRank === 2) {
+              seasonPodiums.push({
+                id: `h2-podium-${ym.year}`,
+                icon: '🥈',
+                title: 'סגן אלוף חציון ב׳',
+                subtitle: `מקום שני בחציון ב׳${ym.h2Profit !== undefined ? ` · ${fmtProfit(ym.h2Profit)}` : ''}`,
+                periodType: 'h2',
+                year: ym.year,
+                color: '#e2e8f0',
+                bg: 'rgba(148, 163, 184, 0.12)',
+                border: 'rgba(148, 163, 184, 0.35)',
+              });
+            } else if (ym.h2PodiumRank === 3) {
+              seasonPodiums.push({
+                id: `h2-podium-${ym.year}`,
+                icon: '🥉',
+                title: 'מקום 3 בחציון ב׳',
+                subtitle: `פודיום בחציון ב׳${ym.h2Profit !== undefined ? ` · ${fmtProfit(ym.h2Profit)}` : ''}`,
+                periodType: 'h2',
+                year: ym.year,
+                color: '#fdba74',
+                bg: 'rgba(217, 119, 6, 0.12)',
+                border: 'rgba(217, 119, 6, 0.35)',
+              });
             }
 
-            // 3. Month Championships
+            // 2. Month Championships
             ym.months.forEach(m => {
               if (m.isChamp) {
                 majorWins.push({
@@ -315,9 +377,9 @@ export const PlayerTrophyModal = ({
                   style={{
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: '0.25rem',
+                    gap: '0.45rem',
                     borderBottom: '1px solid rgba(255, 255, 255, 0.06)',
-                    paddingBottom: '0.4rem',
+                    paddingBottom: '0.5rem',
                   }}
                 >
                   <div
@@ -329,11 +391,11 @@ export const PlayerTrophyModal = ({
                       gap: '0.35rem',
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
                       <span style={{ fontSize: '0.98rem', fontWeight: 900, color: '#ffffff' }}>
                         עונת {ym.year}
                       </span>
-                      {ym.isYearChamp && (
+                      {ym.yearPodiumRank === 1 && (
                         <span
                           style={{
                             fontSize: '0.68rem',
@@ -348,88 +410,167 @@ export const PlayerTrophyModal = ({
                           👑 אלוף העונה
                         </span>
                       )}
+                      {ym.yearPodiumRank === 2 && (
+                        <span
+                          style={{
+                            fontSize: '0.68rem',
+                            fontWeight: 800,
+                            padding: '0.12rem 0.45rem',
+                            borderRadius: '999px',
+                            background: 'rgba(148, 163, 184, 0.18)',
+                            border: '1px solid rgba(148, 163, 184, 0.4)',
+                            color: '#e2e8f0',
+                          }}
+                        >
+                          🥈 סגן אלוף העונה
+                        </span>
+                      )}
+                      {ym.yearPodiumRank === 3 && (
+                        <span
+                          style={{
+                            fontSize: '0.68rem',
+                            fontWeight: 800,
+                            padding: '0.12rem 0.45rem',
+                            borderRadius: '999px',
+                            background: 'rgba(217, 119, 6, 0.18)',
+                            border: '1px solid rgba(217, 119, 6, 0.4)',
+                            color: '#fdba74',
+                          }}
+                        >
+                          🥉 מקום 3 בעונה
+                        </span>
+                      )}
                     </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                      <span
+                    <button
+                      type="button"
+                      onClick={() => onOpenPeriodRecap('year', ym.year)}
+                      style={{
+                        background: 'rgba(59, 130, 246, 0.1)',
+                        border: '1px solid rgba(59, 130, 246, 0.25)',
+                        color: '#60a5fa',
+                        borderRadius: '6px',
+                        padding: '0.2rem 0.5rem',
+                        fontSize: '0.68rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        fontFamily: 'inherit',
+                      }}
+                    >
+                      🎬 סיכום
+                    </button>
+                  </div>
+
+                  {/* Uniform 3-column Season & Half-Year Profit Bar */}
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(3, 1fr)',
+                      gap: '0.35rem',
+                      background: 'rgba(255, 255, 255, 0.025)',
+                      border: '1px solid rgba(255, 255, 255, 0.05)',
+                      borderRadius: '8px',
+                      padding: '0.32rem 0.4rem',
+                      textAlign: 'center',
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: '0.6rem', color: '#94a3b8' }}>סה״כ עונה</div>
+                      <div
                         style={{
-                          fontSize: '0.78rem',
+                          fontSize: '0.74rem',
                           fontWeight: 800,
                           color: ym.yearProfit >= 0 ? '#4ade80' : '#f87171',
                           direction: 'ltr',
                         }}
                       >
-                        {ym.yearProfit >= 0 ? '+' : '-'}₪{Math.abs(ym.yearProfit).toLocaleString('he-IL')}
-                      </span>
-
-                      <button
-                        type="button"
-                        onClick={() => onOpenPeriodRecap('year', ym.year)}
+                        {fmtProfit(ym.yearProfit)}
+                      </div>
+                    </div>
+                    <div style={{ borderRight: '1px solid rgba(255, 255, 255, 0.06)' }}>
+                      <div style={{ fontSize: '0.6rem', color: '#94a3b8' }}>חציון א׳</div>
+                      <div
                         style={{
-                          background: 'rgba(59, 130, 246, 0.1)',
-                          border: '1px solid rgba(59, 130, 246, 0.25)',
-                          color: '#60a5fa',
-                          borderRadius: '6px',
-                          padding: '0.18rem 0.45rem',
-                          fontSize: '0.68rem',
-                          fontWeight: 700,
-                          cursor: 'pointer',
-                          fontFamily: 'inherit',
+                          fontSize: '0.74rem',
+                          fontWeight: 800,
+                          color:
+                            ym.h1Profit === undefined
+                              ? '#64748b'
+                              : ym.h1Profit >= 0
+                              ? '#4ade80'
+                              : '#f87171',
+                          direction: 'ltr',
                         }}
                       >
-                        🎬 סיכום
-                      </button>
+                        {ym.h1Profit !== undefined ? fmtProfit(ym.h1Profit) : '—'}
+                      </div>
+                    </div>
+                    <div style={{ borderRight: '1px solid rgba(255, 255, 255, 0.06)' }}>
+                      <div style={{ fontSize: '0.6rem', color: '#94a3b8' }}>חציון ב׳</div>
+                      <div
+                        style={{
+                          fontSize: '0.74rem',
+                          fontWeight: 800,
+                          color:
+                            ym.h2Profit === undefined
+                              ? '#64748b'
+                              : ym.h2Profit >= 0
+                              ? '#4ade80'
+                              : '#f87171',
+                          direction: 'ltr',
+                        }}
+                      >
+                        {ym.h2Profit !== undefined ? fmtProfit(ym.h2Profit) : '—'}
+                      </div>
                     </div>
                   </div>
-
-                  {(ym.h1Profit !== undefined || ym.h2Profit !== undefined) && (
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'flex-end',
-                        flexWrap: 'wrap',
-                        gap: '0.3rem 0.5rem',
-                        fontSize: '0.68rem',
-                        color: '#94a3b8',
-                      }}
-                    >
-                      {ym.h1Profit !== undefined && (
-                        <span>
-                          חציון א׳:{' '}
-                          <strong
-                            style={{
-                              color: ym.h1Profit >= 0 ? '#4ade80' : '#f87171',
-                              direction: 'ltr',
-                              display: 'inline-block',
-                            }}
-                          >
-                            {ym.h1Profit >= 0 ? '+' : '-'}₪{Math.abs(ym.h1Profit).toLocaleString('he-IL')}
-                          </strong>
-                        </span>
-                      )}
-                      {ym.h1Profit !== undefined && ym.h2Profit !== undefined && (
-                        <span style={{ color: '#475569' }}>·</span>
-                      )}
-                      {ym.h2Profit !== undefined && (
-                        <span>
-                          חציון ב׳:{' '}
-                          <strong
-                            style={{
-                              color: ym.h2Profit >= 0 ? '#4ade80' : '#f87171',
-                              direction: 'ltr',
-                              display: 'inline-block',
-                            }}
-                          >
-                            {ym.h2Profit >= 0 ? '+' : '-'}₪{Math.abs(ym.h2Profit).toLocaleString('he-IL')}
-                          </strong>
-                        </span>
-                      )}
-                    </div>
-                  )}
                 </div>
 
-                {/* Major Wins List */}
+                {/* Season & Half-Year Podiums */}
+                {seasonPodiums.length > 0 && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                    <div style={{ fontSize: '0.66rem', fontWeight: 800, color: '#94a3b8' }}>
+                      🏅 פודיום עונה וחציונים
+                    </div>
+                    {seasonPodiums.map(win => (
+                      <button
+                        key={win.id}
+                        type="button"
+                        onClick={() => onOpenPeriodRecap(win.periodType, win.year, win.month)}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          background: win.bg,
+                          border: `1px solid ${win.border}`,
+                          borderRadius: '10px',
+                          padding: '0.45rem 0.65rem',
+                          cursor: 'pointer',
+                          fontFamily: 'inherit',
+                          textAlign: 'right',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                          <span style={{ fontSize: '1.2rem', lineHeight: 1 }}>{win.icon}</span>
+                          <div>
+                            <div style={{ fontSize: '0.82rem', fontWeight: 800, color: win.color }}>
+                              {win.title}
+                            </div>
+                            <div style={{ fontSize: '0.66rem', color: '#cbd5e1' }}>
+                              {win.subtitle}
+                            </div>
+                          </div>
+                        </div>
+
+                        <span style={{ fontSize: '0.72rem', color: '#94a3b8' }}>
+                          ←
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {/* Monthly Championships List */}
                 {majorWins.length > 0 ? (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
                     {majorWins.map(win => (
@@ -469,11 +610,11 @@ export const PlayerTrophyModal = ({
                       </button>
                     ))}
                   </div>
-                ) : (
+                ) : seasonPodiums.length === 0 ? (
                   <div style={{ fontSize: '0.7rem', color: '#64748b', padding: '0.2rem 0' }}>
-                    אין זכיות באליפות בעונה זו ({totalGamesInYear} משחקים שוחקו)
+                    אין הישגים מרכזיים בעונה זו ({totalGamesInYear} משחקים שוחקו)
                   </div>
-                )}
+                ) : null}
 
                 {/* Secondary Honors Clean Strip */}
                 {(silverMonths.length > 0 || bronzeMonths.length > 0 || sniperMonths.length > 0 || bigHitMonths.length > 0) && (

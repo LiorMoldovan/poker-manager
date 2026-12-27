@@ -2278,7 +2278,6 @@ export function computeAllPlayerTrophies(): Map<string, PlayerTrophyCabinet> {
       const h1AnyEntry = h1Entry || h1Recap?.nonActivePlayers.find(e => e.playerId === p.id);
       const h2Entry = h2Recap?.allRanked.find(e => e.playerId === p.id);
       const h2AnyEntry = h2Entry || h2Recap?.nonActivePlayers.find(e => e.playerId === p.id);
-      const hasBothHalvesInYear = (h1Recap?.gamesCount || 0) > 0 && (h2Recap?.gamesCount || 0) > 0;
 
       let playedInYear = false;
       const monthsCells: PlayerMonthCell[] = [];
@@ -2355,11 +2354,11 @@ export function computeAllPlayerTrophies(): Map<string, PlayerTrophyCabinet> {
           isH1Champ: h1PodiumRank === 1,
           h1Rank: h1Entry?.rank || null,
           h1PodiumRank,
-          h1Profit: hasBothHalvesInYear && h1AnyEntry ? h1AnyEntry.profit : undefined,
+          h1Profit: h1AnyEntry ? h1AnyEntry.profit : undefined,
           isH2Champ: h2PodiumRank === 1,
           h2Rank: h2Entry?.rank || null,
           h2PodiumRank,
-          h2Profit: hasBothHalvesInYear && h2AnyEntry ? h2AnyEntry.profit : undefined,
+          h2Profit: h2AnyEntry ? h2AnyEntry.profit : undefined,
           months: monthsCells,
         });
       }
