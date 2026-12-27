@@ -115,6 +115,9 @@ interface DispatchPlan {
   // can still fire if pushOnly is also false. Both flags being true =
   // the job is a no-op (planForJob returns null in that case).
   emailOnly: boolean;
+  // Optional email message to send as a fallback ONLY to recipients whose
+  // push delivery failed (e.g. 410 Gone) when pushOnly is true.
+  fallbackEmailMessage?: BuiltMessage;
   // Set on an AT-TARGET 'confirmed' job: the message we're about to send
   // already says the table is full, so any queued 'target_filled' for
   // this poll would repeat it. Mirrors the browser worker's
@@ -1271,8 +1274,11 @@ async function planForJob(job: Job): Promise<DispatchPlan[]> {
     const emailRecipients = recipientNames.filter(name => !pushSubscribedNames.has(name));
 
     const plans: DispatchPlan[] = [];
+    const emailMsg = (emailAllowedForGroup && poll_id)
+      ? await loadPollCtx(poll_id).then(ctx => (ctx ? buildNoVoteEmailReminderMessage(ctx, payload) : message))
+      : null;
 
-    // 1. Regulars with push: PUSH ONLY
+    // 1. Regulars with push: PUSH ONLY (falls back to email for any player whose push fails, e.g. 410 Gone)
     if (pushRecipients.length > 0 && pushEnabled) {
       plans.push({
         message,
@@ -1281,13 +1287,12 @@ async function planForJob(job: Job): Promise<DispatchPlan[]> {
         kind,
         pushOnly: true,
         emailOnly: false,
+        ...(emailMsg ? { fallbackEmailMessage: emailMsg } : {}),
       });
     }
 
     // 2. Regulars without push: EMAIL REMINDER with current proposed dates and vote counts
-    if (emailRecipients.length > 0 && emailAllowedForGroup && poll_id) {
-      const ctx = await loadPollCtx(poll_id);
-      const emailMsg = ctx ? buildNoVoteEmailReminderMessage(ctx, payload) : message;
+    if (emailRecipients.length > 0 && emailMsg) {
       plans.push({
         message: emailMsg,
         recipientPlayerNames: [],
@@ -1363,6 +1368,17 @@ async function planForJob(job: Job): Promise<DispatchPlan[]> {
           pushBody = `סימנת "אעדכן" ל${maybeDaysStr} — בלי אישור הגעה, המקום עומד להשתחרר`;
         }
 
+        const link = emailVoteLink(ctx.poll.share_slug || ctx.poll.id);
+        const fallbackEmailMessage: BuiltMessage | undefined = emailAllowedForGroup
+          ? {
+              ...message,
+              pushTitle,
+              pushBody,
+              emailSubject: pushTitle,
+              emailBody: `${pushBody}\n\n👉 לעדכון ההצבעה: ${link}`,
+            }
+          : undefined;
+
         plans.push({
           message: {
             ...message,
@@ -1374,6 +1390,7 @@ async function planForJob(job: Job): Promise<DispatchPlan[]> {
           kind,
           pushOnly: true,
           emailOnly: false,
+          ...(fallbackEmailMessage ? { fallbackEmailMessage } : {}),
         });
       }
 
@@ -1559,6 +1576,7 @@ async function dispatch(plan: DispatchPlan): Promise<{
   let emailOk = false;
   let pushSent = 0;
   let pushTotal = 0;
+  let failedPushPlayers: string[] = [];
 
   // ── Push (skip when group has push disabled) ──
   if (!plan.emailOnly && (plan.pushToWholeGroup || plan.recipientPlayerNames.length > 0)) {
@@ -1572,23 +1590,49 @@ async function dispatch(plan: DispatchPlan): Promise<{
         // this a push that reached nobody is indistinguishable from a
         // perfect fan-out, which is why this bug survived so long.
         try {
-          const parsed = JSON.parse(r.bodyText) as { sent?: number; total?: number };
+          const parsed = JSON.parse(r.bodyText) as {
+            sent?: number;
+            total?: number;
+            details?: Array<{ ok?: boolean; player?: string }>;
+          };
           if (typeof parsed.sent === 'number') pushSent = parsed.sent;
           if (typeof parsed.total === 'number') pushTotal = parsed.total;
-        } catch { /* body wasn't the expected shape — counts stay at 0 */ }
+          if (plan.fallbackEmailMessage && !plan.pushToWholeGroup && plan.recipientPlayerNames.length > 0) {
+            const deliveredSet = new Set(
+              (Array.isArray(parsed.details) ? parsed.details : [])
+                .filter(d => d.ok === true && typeof d.player === 'string')
+                .map(d => d.player as string),
+            );
+            failedPushPlayers = plan.recipientPlayerNames.filter(name => !deliveredSet.has(name));
+          }
+        } catch {
+          if (plan.fallbackEmailMessage && !plan.pushToWholeGroup) {
+            failedPushPlayers = [...plan.recipientPlayerNames];
+          }
+        }
       } else {
         errors.push(`push ${r.status}: ${r.bodyText.slice(0, 200)}`);
+        if (plan.fallbackEmailMessage && !plan.pushToWholeGroup) {
+          failedPushPlayers = [...plan.recipientPlayerNames];
+        }
       }
     } catch (err) {
       errors.push(`push: ${err instanceof Error ? err.message : String(err)}`);
+      if (plan.fallbackEmailMessage && !plan.pushToWholeGroup) {
+        failedPushPlayers = [...plan.recipientPlayerNames];
+      }
     }
   } else {
     pushOk = true; // push disabled by group setting → not an error
   }
 
-  // ── Email (skip when pushOnly) ──
-  const emailNames = plan.emailRecipientNames ?? plan.recipientPlayerNames;
-  if (!plan.pushOnly && emailNames.length > 0) {
+  // ── Email (skip when pushOnly, unless fallbackEmailMessage is set for failed push recipients) ──
+  const usingFallbackEmail = plan.pushOnly && failedPushPlayers.length > 0 && Boolean(plan.fallbackEmailMessage);
+  const emailNames = usingFallbackEmail ? failedPushPlayers : (plan.emailRecipientNames ?? plan.recipientPlayerNames);
+  const emailPlan = usingFallbackEmail && plan.fallbackEmailMessage
+    ? { ...plan, message: plan.fallbackEmailMessage }
+    : plan;
+  if ((!plan.pushOnly || usingFallbackEmail) && emailNames.length > 0) {
     try {
       const recipients = await fetchEmailsFor(plan.groupId, emailNames);
       if (recipients.length === 0) {
@@ -1598,7 +1642,7 @@ async function dispatch(plan: DispatchPlan): Promise<{
         emailOk = true;
       } else {
         const results = await Promise.allSettled(
-          recipients.map(({ name, email }) => postSendEmailFor(name, email, plan)),
+          recipients.map(({ name, email }) => postSendEmailFor(name, email, emailPlan)),
         );
         let anyOk = false;
         for (const r of results) {

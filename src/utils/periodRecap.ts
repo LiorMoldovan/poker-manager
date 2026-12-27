@@ -125,11 +125,16 @@ export interface PlayerYearTrophyMatrix {
   year: number;
   isYearChamp: boolean;
   yearRank: number | null;
+  yearPodiumRank: 1 | 2 | 3 | null;
   yearProfit: number;
   isH1Champ: boolean;
   h1Rank: number | null;
+  h1PodiumRank: 1 | 2 | 3 | null;
+  h1Profit?: number;
   isH2Champ: boolean;
   h2Rank: number | null;
+  h2PodiumRank: 1 | 2 | 3 | null;
+  h2Profit?: number;
   months: PlayerMonthCell[]; // 12 items (1..12)
 }
 
@@ -2270,7 +2275,10 @@ export function computeAllPlayerTrophies(): Map<string, PlayerTrophyCabinet> {
       const yearEntry = yearRecap?.allRanked.find(e => e.playerId === p.id);
       const yearAnyEntry = yearEntry || yearRecap?.nonActivePlayers.find(e => e.playerId === p.id);
       const h1Entry = h1Recap?.allRanked.find(e => e.playerId === p.id);
+      const h1AnyEntry = h1Entry || h1Recap?.nonActivePlayers.find(e => e.playerId === p.id);
       const h2Entry = h2Recap?.allRanked.find(e => e.playerId === p.id);
+      const h2AnyEntry = h2Entry || h2Recap?.nonActivePlayers.find(e => e.playerId === p.id);
+      const hasBothHalvesInYear = (h1Recap?.gamesCount || 0) > 0 && (h2Recap?.gamesCount || 0) > 0;
 
       let playedInYear = false;
       const monthsCells: PlayerMonthCell[] = [];
@@ -2325,15 +2333,33 @@ export function computeAllPlayerTrophies(): Map<string, PlayerTrophyCabinet> {
       }
 
       if (playedInYear) {
+        const yearPodiumRank: 1 | 2 | 3 | null =
+          yearCompleted && (yearRecap?.gamesCount || 0) >= 4 && (yearEntry?.profit || 0) > 0 && yearEntry?.rank && yearEntry.rank <= 3
+            ? (yearEntry.rank as 1 | 2 | 3)
+            : null;
+        const h1PodiumRank: 1 | 2 | 3 | null =
+          h1Completed && (h1Recap?.gamesCount || 0) >= 4 && (h1Entry?.profit || 0) > 0 && h1Entry?.rank && h1Entry.rank <= 3
+            ? (h1Entry.rank as 1 | 2 | 3)
+            : null;
+        const h2PodiumRank: 1 | 2 | 3 | null =
+          h2Completed && (h2Recap?.gamesCount || 0) >= 4 && (h2Entry?.profit || 0) > 0 && h2Entry?.rank && h2Entry.rank <= 3
+            ? (h2Entry.rank as 1 | 2 | 3)
+            : null;
+
         cab.yearsMatrix.push({
           year: y,
-          isYearChamp: yearCompleted && yearEntry?.rank === 1 && (yearEntry?.profit || 0) > 0 && (yearRecap?.gamesCount || 0) >= 4,
+          isYearChamp: yearPodiumRank === 1,
           yearRank: yearEntry?.rank || null,
+          yearPodiumRank,
           yearProfit: yearAnyEntry?.profit || 0,
-          isH1Champ: h1Completed && h1Entry?.rank === 1 && (h1Entry?.profit || 0) > 0 && (h1Recap?.gamesCount || 0) >= 4,
+          isH1Champ: h1PodiumRank === 1,
           h1Rank: h1Entry?.rank || null,
-          isH2Champ: h2Completed && h2Entry?.rank === 1 && (h2Entry?.profit || 0) > 0 && (h2Recap?.gamesCount || 0) >= 4,
+          h1PodiumRank,
+          h1Profit: hasBothHalvesInYear && h1AnyEntry ? h1AnyEntry.profit : undefined,
+          isH2Champ: h2PodiumRank === 1,
           h2Rank: h2Entry?.rank || null,
+          h2PodiumRank,
+          h2Profit: hasBothHalvesInYear && h2AnyEntry ? h2AnyEntry.profit : undefined,
           months: monthsCells,
         });
       }
@@ -2357,8 +2383,8 @@ export function computeAllPlayerTrophies(): Map<string, PlayerTrophyCabinet> {
   // Build the max-4 compact pills for each player's mobile card
   for (const cab of cabinets.values()) {
     cab.totalTrophiesCount =
-      cab.yearlyChamps.length +
-      cab.halfChamps.length +
+      cab.yearlyPodiums +
+      cab.halfPodiums +
       cab.monthlyPodiums +
       cab.monthlySnipers +
       cab.monthlyBigHits;
@@ -2375,6 +2401,16 @@ export function computeAllPlayerTrophies(): Map<string, PlayerTrophyCabinet> {
         bg: 'rgba(245, 158, 11, 0.14)',
         border: 'rgba(245, 158, 11, 0.35)',
       });
+    } else if (cab.yearlyPodiums > 0) {
+      pills.push({
+        id: 'year_podium',
+        icon: '🏅',
+        label: 'פודיום שנה',
+        count: cab.yearlyPodiums,
+        color: '#e2e8f0',
+        bg: 'rgba(148, 163, 184, 0.12)',
+        border: 'rgba(148, 163, 184, 0.3)',
+      });
     }
     if (cab.halfChamps.length > 0) {
       pills.push({
@@ -2385,6 +2421,16 @@ export function computeAllPlayerTrophies(): Map<string, PlayerTrophyCabinet> {
         color: '#f59e0b',
         bg: 'rgba(245, 158, 11, 0.1)',
         border: 'rgba(245, 158, 11, 0.28)',
+      });
+    } else if (cab.halfPodiums > 0) {
+      pills.push({
+        id: 'half_podium',
+        icon: '🏅',
+        label: 'פודיום חציון',
+        count: cab.halfPodiums,
+        color: '#e2e8f0',
+        bg: 'rgba(148, 163, 184, 0.1)',
+        border: 'rgba(148, 163, 184, 0.28)',
       });
     }
     if (cab.monthlyChamps > 0) {
@@ -2398,7 +2444,7 @@ export function computeAllPlayerTrophies(): Map<string, PlayerTrophyCabinet> {
         border: 'rgba(234, 179, 8, 0.3)',
       });
     }
-    if (cab.monthlyPodiums > 0) {
+    if (cab.monthlyPodiums > cab.monthlyChamps) {
       pills.push({
         id: 'month_podium',
         icon: '🏅',
@@ -2413,7 +2459,7 @@ export function computeAllPlayerTrophies(): Map<string, PlayerTrophyCabinet> {
       pills.push({
         id: 'sniper',
         icon: '🎯',
-        label: 'צלף החודש',
+        label: 'אחוזי ניצחון',
         count: cab.monthlySnipers,
         color: '#34d399',
         bg: 'rgba(52, 211, 153, 0.12)',

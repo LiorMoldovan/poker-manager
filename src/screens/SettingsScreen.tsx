@@ -243,6 +243,7 @@ const SettingsScreen = () => {
   const [traitsStyleText, setTraitsStyleText] = useState('');
   const [traitsQuirksText, setTraitsQuirksText] = useState('');
   const [traitsSaving, setTraitsSaving] = useState(false);
+  const [traitsReminderTick, setTraitsReminderTick] = useState(0);
 
   // Super Admin dashboard state
   interface GlobalGroup {
@@ -2208,6 +2209,55 @@ const SettingsScreen = () => {
       {/* Players Tab */}
       {activeTab === 'players' && (
         <div className="card">
+          {canEditPlayers && (() => {
+            void traitsReminderTick;
+            const lastTraitsUpdate = localStorage.getItem('pm-traits-last-updated');
+            const daysSinceTraits = lastTraitsUpdate
+              ? Math.floor((Date.now() - new Date(lastTraitsUpdate).getTime()) / 86400000)
+              : null;
+            const needsTraitsReview = players.length >= 4 && (daysSinceTraits === null || daysSinceTraits >= 21);
+            if (!needsTraitsReview) return null;
+            return (
+              <div style={{
+                marginBottom: '0.85rem',
+                padding: '0.65rem 0.85rem',
+                borderRadius: '10px',
+                background: 'rgba(245, 158, 11, 0.1)',
+                border: '1px solid rgba(245, 158, 11, 0.35)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '0.75rem',
+                flexWrap: 'wrap',
+              }}>
+                <span style={{ fontSize: '0.78rem', color: '#FBBF24', lineHeight: 1.4 }}>
+                  🎭 {daysSinceTraits !== null
+                    ? `עברו ${daysSinceTraits} ימים מאז עדכון תכונות השחקנים — מומלץ לרענן פרטים משתנים (אייקון 🎭 ליד שחקן) כדי לשמור על תחזיות וסיכומים מדויקים.`
+                    : 'מומלץ לרענן את תכונות השחקנים (אייקון 🎭 ליד שחקן) אחת ל-3 שבועות כדי שהפרטים המשתנים בסיכומים יישארו עדכניים.'}
+                </span>
+                <button
+                  onClick={() => {
+                    localStorage.setItem('pm-traits-last-updated', new Date().toISOString());
+                    setTraitsReminderTick(x => x + 1);
+                  }}
+                  style={{
+                    padding: '0.3rem 0.65rem',
+                    borderRadius: '6px',
+                    border: '1px solid rgba(245, 158, 11, 0.4)',
+                    background: 'rgba(245, 158, 11, 0.16)',
+                    color: '#FDE68A',
+                    cursor: 'pointer',
+                    fontSize: '0.72rem',
+                    fontWeight: 600,
+                    fontFamily: 'Outfit, sans-serif',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  סמן כמעודכן
+                </button>
+              </div>
+            );
+          })()}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <h2 className="card-title" style={{ margin: 0 }}>{t('settings.players.title', { count: players.length })}</h2>
@@ -2451,6 +2501,8 @@ const SettingsScreen = () => {
                     quirks: traitsQuirksText.split(',').map(s => s.trim()).filter(Boolean),
                   };
                   await savePlayerTraits(editingTraitsPlayer.id, editingTraitsPlayer.name, finalTraits);
+                  localStorage.setItem('pm-traits-last-updated', new Date().toISOString());
+                  setTraitsReminderTick(x => x + 1);
                   setTraitsSaving(false);
                   setEditingTraitsPlayer(null);
                   setSaved(true);
@@ -3739,10 +3791,12 @@ const SettingsScreen = () => {
                             const dateStr = d.toLocaleDateString(usageLoc, { day: 'numeric', month: 'short' });
                             const timeStr = d.toLocaleTimeString(usageLoc, { hour: '2-digit', minute: '2-digit' });
                             const isVoteChange = entry.kind === 'vote_change';
-                            const deliveredFromDetails = (entry.details || [])
-                              .filter((det: any) => det.ok === true || det.status === 'sent')
-                              .map((det: any) => det.player || det.name)
-                              .filter(Boolean);
+                            const deliveredFromDetails = Array.from(new Set<string>(
+                              (entry.details || [])
+                                .filter((det: any) => det.ok === true || det.status === 'sent')
+                                .map((det: any) => det.player || det.name)
+                                .filter((n: unknown): n is string => typeof n === 'string' && n.length > 0)
+                            ));
 
                             let displayTargets = Array.isArray(entry.target_player_names) ? entry.target_player_names : [];
                             if (isVoteChange) {
@@ -3755,6 +3809,7 @@ const SettingsScreen = () => {
                                 displayTargets = voteChangeSubscribers;
                               }
                             }
+                            displayTargets = Array.from(new Set(displayTargets));
 
                             const hasTargets = displayTargets.length > 0;
                             const targetText = hasTargets

@@ -126,6 +126,28 @@ const DEFAULT_LOCATIONS: string[] = [];
 
 const getNextGameNightDate = (gameNightDays: number[]): Date => {
   const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const twoWeeksMs = 14 * 86400000;
+
+  // Prefer an upcoming confirmed/open poll date over generic day-of-week heuristic
+  // so period markers (e.g. first game of a new year when Dec 31 is skipped) match reality.
+  try {
+    const polls = getAllPolls().filter(
+      p => !p.confirmedGameId && (p.status === 'confirmed' || p.status === 'open' || p.status === 'expanded')
+    );
+    for (const p of polls) {
+      const confirmedDate = p.confirmedDateId
+        ? p.dates.find(d => d.id === p.confirmedDateId && !d.disabledAt)
+        : undefined;
+      if (confirmedDate?.proposedDate) {
+        const dt = new Date(`${confirmedDate.proposedDate}T${confirmedDate.proposedTime || '20:00'}`);
+        if (!Number.isNaN(dt.getTime()) && dt.getTime() >= todayStart && dt.getTime() - todayStart <= twoWeeksMs) {
+          return dt;
+        }
+      }
+    }
+  } catch { /* fallback to gameNightDays */ }
+
   const today = now.getDay();
   if (gameNightDays.includes(today)) return now;
   for (let offset = 1; offset <= 7; offset++) {

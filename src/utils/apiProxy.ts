@@ -924,11 +924,13 @@ async function fetchPushUsageDirect(groupId: string): Promise<PushUsageResponse 
     const entries: PushUsageEntry[] = [];
     if (!logError && logRows && logRows.length > 0) {
       for (const row of logRows) {
-        let targets = row.target_player_names || [];
+        let targets: string[] = Array.isArray(row.target_player_names) ? row.target_player_names : [];
         if (row.kind === 'vote_change') {
-          const fromDetails = (Array.isArray(row.details) ? row.details : [])
-            .map((d: any) => d.player || d.name)
-            .filter(Boolean);
+          const fromDetails = Array.from(new Set<string>(
+            (Array.isArray(row.details) ? row.details : [])
+              .map((d: any) => d.player || d.name)
+              .filter((n: unknown): n is string => typeof n === 'string' && n.length > 0)
+          ));
           if (fromDetails.length > 0) {
             targets = fromDetails;
           } else if (targets.length > 0) {
@@ -938,6 +940,7 @@ async function fetchPushUsageDirect(groupId: string): Promise<PushUsageResponse 
             targets = voteChangePushSubscribers;
           }
         }
+        targets = Array.from(new Set(targets));
 
         entries.push({
           id: row.id,

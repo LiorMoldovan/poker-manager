@@ -4,7 +4,7 @@
  * Last deploy trigger: 2026-04-20-v2
  */
 
-export const APP_VERSION = '6.44.19';
+export const APP_VERSION = '6.45.0';
 
 export interface ChangelogEntry {
   version: string;
@@ -13,6 +13,16 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '6.45.0',
+    date: '2026-12-27',
+    changes: [
+      '🤖 שדרוג מנוע ה-AI למודל Gemini 4 Hydrogen',
+      '🔮 מיקוד התחזית בסיפורי השחקנים ופתיחת תקופה',
+      '🏆 זיהוי שיאי רווח מצטברים לחציון ולשנה',
+      '🎭 תזכורת לאדמינים לרענון תכונות שחקנים',
+    ],
+  },
   {
     version: '6.44.19',
     date: '2026-12-06',

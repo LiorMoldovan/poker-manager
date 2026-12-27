@@ -58,6 +58,7 @@ function getOrderedApiConfigs() {
 // records (forecast.aiModel, chip-count modelUsed) still name them, and a
 // game from last spring should not start rendering a raw model id.
 export const MODEL_DISPLAY_NAMES: Record<string, string> = {
+  'gemini-4-hydrogen': '4 Hydrogen',
   'gemini-3.8-flash': '3.8 Flash',
   'gemini-3-flash-preview': '3 Flash',
   'gemini-3.1-flash-lite': '3.1 Flash-Lite',
@@ -162,6 +163,11 @@ const callWithFallback = async (opts: FallbackCallOptions): Promise<{ text: stri
         if (topP !== undefined) genConfig.topP = topP;
         if (topK !== undefined) genConfig.topK = topK;
         if (responseMimeType) genConfig.responseMimeType = responseMimeType;
+        if (config.model.startsWith('gemini-4-')) {
+          // Gemini 4 Hydrogen defaults to `high` thinking, which can exceed
+          // mobile patience / function budgets; `medium` preserves accuracy at Flash speed.
+          genConfig.thinkingConfig = { thinkingLevel: 'medium' };
+        }
 
         const response = await proxyGeminiGenerate(config.version, config.model, apiKey, {
           contents: [{ parts: [{ text: prompt }] }],
@@ -351,7 +357,7 @@ export async function runGeminiTextPrompt(
   const result = await callWithFallback({
     prompt,
     apiKey,
-    temperature: options?.temperature ?? 0.7,
+    ...(options?.temperature !== undefined ? { temperature: options.temperature } : {}),
     maxOutputTokens: options?.maxOutputTokens ?? 8192,
     topP: options?.topP,
     topK: options?.topK,
@@ -414,7 +420,7 @@ export interface ForecastResult {
 export type { MilestoneItem } from '../types';
 export { generateMilestones, adaptForecastData, getSentimentColors } from './milestones';
 
-const HEBREW_MONTHS = ['ינואר','פברואר','מרץ','אפריל','מאי','יוני','יולי','אוגוסט','ספטמבר','אוקטובר','נובמבר','דצמבר'];
+const HEBREW_MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
 
 export const detectPeriodMarkers = (
   gameDate: Date,
@@ -827,30 +833,23 @@ const retryMissingForecastText = async (
     .join('\n\n');
   if (!cards) return [];
 
-  const prompt = `אתה כתב פוקר. כתוב טקסט טרי לשחקנים הבאים בלבד, על סמך הכרטיסים. החזר JSON תקין בלבד בפורמט: {"players":[{"name":"שם","highlight":"כותרת","sentence":"משפט"}]}
+  const prompt = `אתה כתב פוקר חד. כתוב טקסט טרי לשחקנים הבאים בלבד על סמך הכרטיסים שלהם, והחזר JSON תקין בלבד:
+{"players":[{"name":"שם","highlight":"כותרת","sentence":"משפט"}]}
 
 📊 כרטיסי שחקנים:
 ${cards}${buildRejectionBlock(missingNames, rejectionByName)}
 
-לכל שחקן:
-• highlight — כותרת קצרה וקולעת (3-5 מילים), חייבת להתאים במדויק לכיוון החיזוי הנעול: חיובי (רווח) → כותרת על הצלחה/עלייה/פריצה; שלילי (הפסד) → כותרת על אתגר/סכנה/מגננה (אסור בשום אופן כותרת מנצחת מול חיזוי שלילי!).
-• sentence — פסקה קולעת, ממוקדת וספורטיבית (כ-35–55 מילים בלבד, 2–3 משפטים) של פרשנות פוקר חדה המתחברת ישירות לכיוון החיזוי הנעול (🔒):
-  - בחר 2 או 3 נתונים משמעותיים ובולטים בלבד מכרטיס השחקן (מומנטום/רצף, מצ'אפ H2H ישיר מול יריב בערב, פער כספי או מעמד בטבלה).
-  - שקף בצורה ברורה את כיוון החיזוי: רווח = עוצמה, עמדת כוח והמשך תנופה; הפסד = בלימת נפילה, זהירות טקטית ומאבק בשולחן קשוח.
-  - 10,000% דיוק עובדתי: כל נתון ומספר חייב להגיע מכרטיס השחקן!
-• אפס מטא-טקסט: אסור בהחלט לכתוב "וזה מסביר את התחזית", "זה מחזק את המספר", "מנמק את החיזוי", "מצדיק את הצפי", "לפי המודל" וכדומה! כתוב פרשנות ספורט טבעית בלבד.
-• שחקן מארח (🏠): חובה לנתח כשחקן פוקר מלא לפי נתוניו והאתגרים שלו בשולחן — עובדת האירוח היא רק רקע, אסור שתחליף ניתוח פוקר!
-• אסור להזכיר את מספר החיזוי עצמו במשפט; אסור "הערב/היום/הלילה" או תאריך — השתמש ב"הפעם", "במשחק הקרוב".
-• שחקן חדש → כתוב שהוא חדש, אל תמציא מספרים.
-• כל ממוצע, דירוג או שיא חייב לנקוב בתקופה שלו: "טבלת <תקופה>" היא חצי שנה, "היסטוריה כוללת" ו"שיא אישי כל הזמנים" הם כל הזמנים.
-• "שיא" בלי תקופה צמודה שייך רק ל"שיא אישי כל הזמנים". מספר של מחצית חייב תקופה צמודה ("שיא חציוני של 379") או ניסוח בלי המילה ("הניצחון הגדול שלו בחציון שני"). תוצאה טובה במשחק האחרון היא תוצאה, לא שיא.
-עברית תקנית: מספרים בספרות — "379 שקלים", "245 משחקים", "39%", "2026" — ולא במילים. ספירה קטנה במילים חייבת להתאים במין לשם העצם (שלושה משחקים, חמש קניות). פעלים ותארים לפי מין השם בכרטיס (זכר/נקבה). שמור על שם השחקן מדויק.`;
+לכל שחקן כתוב כפרשן ספורט פנימי (ללא מטא-טקסט כמו "מחזק את המספר" או "לפי המודל"):
+• highlight (3–5 מילים): כותרת קולעת שמתאימה לכיוון החיזוי הנעול (רווח = עוצמה/פריצה; הפסד = אתגר/מגננה).
+• sentence (35–55 מילים, 2–3 משפטים): שלב 2–3 נתונים בולטים מהכרטיס (מומנטום/רצף, כושר בתקופה, קרבה לשיא/אבן דרך, או מצ'אפ חריג אם מופיע), בהתאמה מלאה לכיוון החיזוי הנעול (🔒) — רווח משדר תנופה ועמדת כוח; הפסד משדר זהירות ובלימה מול שולחן קשוח (ללא הבטחת קאמבק או שבירת בצורת).
+• כל נתון ומספר חייבים להגיע מהכרטיס בלבד; הצמד שם תקופה לכל שיא או ממוצע (כל הזמנים / שנתי / חציוני), והשמט את מספר החיזוי הנעול. שחקן מארח (🏠) מנותח כשחקן פוקר מלא.
+• עברית תקנית וניטרלית בזמן ("הפעם", "במשחק הקרוב" — ללא "הערב/היום/הלילה"), מספרים בספרות, התאמת מין מדויקת ושם שחקן זהה לכרטיס.`;
 
   try {
     const { text } = await callWithFallback({
       prompt,
       apiKey,
-      maxOutputTokens: 4096,
+      maxOutputTokens: 8192,
       responseMimeType: 'application/json',
       label: 'Forecast-retry',
     });
@@ -880,7 +879,7 @@ export const generateAIForecasts = async (
   comboHistoryText?: string
 ): Promise<ForecastResult[]> => {
   const apiKey = getGeminiApiKey();
-  
+
   if (!apiKey) {
     throw new Error('NO_API_KEY');
   }
@@ -892,7 +891,7 @@ export const generateAIForecasts = async (
   // when the real all-time leader isn't playing tonight), so every line
   // is explicitly scoped to "מבין משתתפי הערב".
   const participantHighlights: string[] = [];
-  
+
   // Find the standouts among tonight's players
   const sortedByTotalProfit = [...players].sort((a, b) => b.totalProfit - a.totalProfit);
   const sortedByBestWin = [...players].sort((a, b) => b.bestWin - a.bestWin);
@@ -900,46 +899,46 @@ export const generateAIForecasts = async (
   const sortedByWinRate = [...players].filter(p => p.gamesPlayed >= 5).sort((a, b) => b.winPercentage - a.winPercentage);
   const sortedByGames = [...players].sort((a, b) => b.gamesPlayed - a.gamesPlayed);
   const sortedByAvg = [...players].filter(p => p.gamesPlayed >= 3).sort((a, b) => b.avgProfit - a.avgProfit);
-  
+
   // Rounded like every other figure in the prompt. Raw profits carry float
   // noise from the chip split, and the model echoes what it is given — the
   // group leader was being fed to it as "+14165.016428571424".
   if (sortedByTotalProfit[0]?.totalProfit > 0) {
     participantHighlights.push(`🥇 הכי רווחי מבין משתתפי הערב: ${sortedByTotalProfit[0].name} (סה"כ \u200E+${Math.round(sortedByTotalProfit[0].totalProfit)})`);
   }
-  
+
   if (sortedByBestWin[0]?.bestWin > 0) {
     participantHighlights.push(`💰 הניצחון הגדול ביותר בערב בודד מבין המשתתפים: ${sortedByBestWin[0].name} (\u200E+${Math.round(sortedByBestWin[0].bestWin)})`);
   }
-  
+
   if (sortedByWorstLoss[0]?.worstLoss < 0) {
     participantHighlights.push(`📉 ההפסד הגדול ביותר בערב בודד מבין המשתתפים: ${sortedByWorstLoss[0].name} (${Math.round(sortedByWorstLoss[0].worstLoss)})`);
   }
-  
+
   if (sortedByWinRate.length > 0) {
     participantHighlights.push(`🎯 אחוז הנצחון הגבוה ביותר מבין המשתתפים: ${sortedByWinRate[0].name} — ${Math.round(sortedByWinRate[0].winPercentage)}% (${sortedByWinRate[0].winCount}/${sortedByWinRate[0].gamesPlayed})`);
   }
-  
+
   if (sortedByGames[0]?.gamesPlayed > 0) {
     participantHighlights.push(`🎮 הכי הרבה משחקים מבין המשתתפים: ${sortedByGames[0].name} (${sortedByGames[0].gamesPlayed})`);
   }
-  
+
   if (sortedByAvg.length > 0 && sortedByAvg[0].avgProfit > 0) {
     participantHighlights.push(`📊 הממוצע הגבוה ביותר מבין המשתתפים: ${sortedByAvg[0].name} (\u200E+${Math.round(sortedByAvg[0].avgProfit)} למשחק)`);
   }
-  
+
   // Longest current winning streak (active streak — a fact, not a record)
   const longestWinStreak = players.reduce((max, p) => p.currentStreak > max.streak ? { name: p.name, streak: p.currentStreak } : max, { name: '', streak: 0 });
   if (longestWinStreak.streak >= 2) {
     participantHighlights.push(`🔥 הרצף החם ביותר כרגע: ${longestWinStreak.name} — ${longestWinStreak.streak} נצחונות ברצף`);
   }
-  
+
   // Longest current losing streak
   const longestLoseStreak = players.reduce((max, p) => p.currentStreak < max.streak ? { name: p.name, streak: p.currentStreak } : max, { name: '', streak: 0 });
   if (longestLoseStreak.streak <= -2) {
     participantHighlights.push(`❄️ הרצף הקר ביותר כרגע: ${longestLoseStreak.name} — ${Math.abs(longestLoseStreak.streak)} הפסדים ברצף`);
   }
-  
+
   const participantHighlightsText = participantHighlights.length > 0 ? participantHighlights.join('\n') : '';
 
   // Superlatives were landing on ordinary facts — "רצף של שלושה נצחונות
@@ -984,14 +983,14 @@ export const generateAIForecasts = async (
     }
     return new Date(dateStr);
   };
-  
+
   // Current date info
   const now = new Date();
   const currentYear = now.getFullYear();
   const currentMonth = now.getMonth();
   const currentHalf = currentMonth < 6 ? 1 : 2; // H1 = Jan-Jun, H2 = Jul-Dec
   const halfStartMonth = currentHalf === 1 ? 0 : 6;
-  
+
   // Calculate period-specific stats for each player
   const playerPeriodStats = players.map(p => {
     const thisYearGames = p.gameHistory.filter(g => {
@@ -1007,7 +1006,7 @@ export const generateAIForecasts = async (
       return d.getFullYear() === currentYear && d.getMonth() === currentMonth;
     });
     const last5Games = p.gameHistory.slice(0, 5);
-    
+
     return {
       // Original data first
       ...p,
@@ -1028,9 +1027,9 @@ export const generateAIForecasts = async (
       last5Wins: last5Games.filter(g => g.profit > 0).length,
     };
   });
-  
+
   // Old milestone generators removed — using shared engine above
-  
+
 
   // ========== TONIGHT'S STORYLINES - Deep pool of head-to-head matchups & narratives ==========
   const storylines: string[] = [];
@@ -1101,51 +1100,47 @@ export const generateAIForecasts = async (
     }
   }
 
-  // === STORYLINE TYPE 1: Dominance ===
-  const dominance = h2hResults
-    .filter(h => h.sharedGames >= 4 && (h.aWins >= h.sharedGames * 0.7 || h.bWins >= h.sharedGames * 0.7))
+  // === STORYLINE TYPE 1: Dramatic H2H dominance (sporting record only, strictly capped at 1) ===
+  const h2hDominancePairs = h2hResults
+    .filter(h => h.sharedGames >= 6 && (h.aWins >= h.sharedGames * 0.72 || h.bWins >= h.sharedGames * 0.72))
     .sort((a, b) => Math.max(b.aWins, b.bWins) / b.sharedGames - Math.max(a.aWins, a.bWins) / a.sharedGames);
-  for (const d of dominance.slice(0, 2)) {
-    const winner = d.aWins > d.bWins ? d.a : d.b;
-    const loser = d.aWins > d.bWins ? d.b : d.a;
-    const wins = Math.max(d.aWins, d.bWins);
-    storylines.push(`🥊 שליטה: ${winner} ניצח את ${loser} ב-${wins} מתוך ${d.sharedGames} משחקים משותפים`);
+  if (h2hDominancePairs.length > 0) {
+    const h = h2hDominancePairs[0];
+    const stronger = h.aWins > h.bWins ? h.a : h.b;
+    const weaker = h.aWins > h.bWins ? h.b : h.a;
+    const strongerWins = Math.max(h.aWins, h.bWins);
+    const weakerWins = Math.min(h.aWins, h.bWins);
+    storylines.push(`🥊 עליונות מובהקת: במפגשים ביניהם בכל הזמנים (${h.sharedGames} משחקים), ${stronger} מוביל במאזן ${strongerWins}:${weakerWins} מול ${weaker}`);
   }
 
-  // === STORYLINE TYPE 2: Close rivalry ===
+  // === STORYLINE TYPE 2: Close rivalry (capped at 1, long history) ===
   const rivalries = h2hResults
-    .filter(h => h.sharedGames >= 5 && Math.abs(h.aWins - h.bWins) <= 1)
+    .filter(h => h.sharedGames >= 7 && Math.abs(h.aWins - h.bWins) <= 1)
     .sort((a, b) => b.sharedGames - a.sharedGames);
-  for (const r of rivalries.slice(0, 2)) {
-    storylines.push(`⚔️ יריבות: ${r.a} ו${r.b} כמעט שווים - ${r.aWins}:${r.bWins} ב-${r.sharedGames} משחקים משותפים. מי ישבור שוויון?`);
+  if (rivalries.length > 0) {
+    const r = rivalries[0];
+    storylines.push(`⚔️ יריבות צמודה: ${r.a} ו${r.b} כמעט שווים - ${r.aWins}:${r.bWins} ב-${r.sharedGames} משחקים משותפים. מי ישבור שוויון?`);
   }
 
-  // === STORYLINE TYPE 3: Revenge game ===
-  // A revenge setup needs one player who actually won and one who actually
-  // lost. Ranking on the gap alone paired two losers and printed "סגל finished
-  // -180 while ליאור closed on +-90" — no revenge in it, and the hard-coded
-  // plus in front of a negative. Capped and de-duplicated too, or the night's
-  // heaviest loser generates the identical beat against every opponent.
-  const revengeNamed = new Set<string>();
+  // === STORYLINE TYPE 3: Revenge game (capped at 1) ===
   const revengePairs = h2hResults
     .filter(h => h.sharedGames >= 3
       && Math.min(h.lastGameAProfit, h.lastGameBProfit) < 0
       && Math.max(h.lastGameAProfit, h.lastGameBProfit) > 0
-      && Math.abs(h.lastGameAProfit - h.lastGameBProfit) >= 80)
+      && Math.abs(h.lastGameAProfit - h.lastGameBProfit) >= 100)
     .sort((a, b) => Math.abs(b.lastGameAProfit - b.lastGameBProfit) - Math.abs(a.lastGameAProfit - a.lastGameBProfit));
-  for (const h of revengePairs) {
+  if (revengePairs.length > 0) {
+    const h = revengePairs[0];
     const loser = h.lastGameAProfit < h.lastGameBProfit ? h.a : h.b;
     const winner = h.lastGameAProfit < h.lastGameBProfit ? h.b : h.a;
-    if (revengeNamed.has(loser) || revengeNamed.has(winner)) continue;
-    revengeNamed.add(loser);
-    revengeNamed.add(winner);
     const loserProfit = Math.round(Math.min(h.lastGameAProfit, h.lastGameBProfit));
     const winnerProfit = Math.round(Math.max(h.lastGameAProfit, h.lastGameBProfit));
     storylines.push(`🔥 נקמה: ${loser} סיים עם ${loserProfit} בזמן ש${winner} סגר על \u200E+${winnerProfit} במשחק האחרון - הפעם משחק הנקמה?`);
-    if (revengeNamed.size >= 4) break;
   }
 
-  // === STORYLINE TYPE 4: Lucky charm / bad luck ===
+  // === STORYLINE TYPE 4: Lucky charm / bad luck (capped at 1 each) ===
+  let bestCharm: { diff: number; line: string } | null = null;
+  let worstJinx: { diff: number; line: string } | null = null;
   for (const p of players) {
     if (p.gamesPlayed < 5) continue;
     for (const other of players) {
@@ -1153,18 +1148,27 @@ export const generateAIForecasts = async (
       const h = h2hResults.find(r =>
         (r.a === p.name && r.b === other.name) || (r.b === p.name && r.a === other.name)
       );
-      if (!h || h.sharedGames < 4) continue;
+      if (!h || h.sharedGames < 5) continue;
       const avgTogether = h.a === p.name ? h.aAvgWhenTogether : h.bAvgWhenTogether;
       const diff = avgTogether - p.avgProfit;
-      if (diff >= 25) {
-        storylines.push(`🍀 קמע: ${p.name} מרוויח בממוצע ${avgTogether >= 0 ? '+' : ''}${avgTogether} כש${other.name} משחק (לעומת ${Math.round(p.avgProfit) >= 0 ? '+' : ''}${Math.round(p.avgProfit)} בד"כ)`);
-      } else if (diff <= -25) {
-        storylines.push(`😈 עין הרע: ${p.name} בממוצע ${avgTogether} כש${other.name} בשולחן (לעומת ${Math.round(p.avgProfit) >= 0 ? '+' : ''}${Math.round(p.avgProfit)} בד"כ)`);
+      if (diff >= 30 && (!bestCharm || diff > bestCharm.diff)) {
+        bestCharm = {
+          diff,
+          line: `🍀 קמע: ${p.name} מרוויח בממוצע ${avgTogether >= 0 ? '+' : ''}${avgTogether} כש${other.name} משחק (לעומת ${Math.round(p.avgProfit) >= 0 ? '+' : ''}${Math.round(p.avgProfit)} בד"כ)`
+        };
+      } else if (diff <= -30 && (!worstJinx || diff < worstJinx.diff)) {
+        worstJinx = {
+          diff,
+          line: `😈 עין הרע: ${p.name} בממוצע ${avgTogether} כש${other.name} בשולחן (לעומת ${Math.round(p.avgProfit) >= 0 ? '+' : ''}${Math.round(p.avgProfit)} בד"כ)`
+        };
       }
     }
   }
+  if (bestCharm) storylines.push(bestCharm.line);
+  if (worstJinx) storylines.push(worstJinx.line);
 
-  // === STORYLINE TYPE 5: Group dynamics ===
+  // === STORYLINE TYPE 5: Group dynamics (capped at 1) ===
+  let bestGroupDyn: { diff: number; line: string } | null = null;
   for (const p of players) {
     if (p.gamesPlayed < 8) continue;
     const fewOverlap: number[] = [], manyOverlap: number[] = [];
@@ -1176,43 +1180,34 @@ export const generateAIForecasts = async (
     if (fewOverlap.length >= 3 && manyOverlap.length >= 3) {
       const fewAvg = Math.round(fewOverlap.reduce((a, b) => a + b, 0) / fewOverlap.length);
       const manyAvg = Math.round(manyOverlap.reduce((a, b) => a + b, 0) / manyOverlap.length);
-      if (Math.abs(fewAvg - manyAvg) >= 30) {
+      const diff = Math.abs(fewAvg - manyAvg);
+      if (diff >= 35 && (!bestGroupDyn || diff > bestGroupDyn.diff)) {
         const better = manyAvg > fewAvg;
-        storylines.push(`📊 ${better ? 'חברה טובה' : 'צר בשולחן'}: ${p.name} בממוצע ${better ? (manyAvg >= 0 ? '+' : '') + manyAvg : (fewAvg >= 0 ? '+' : '') + fewAvg} ${better ? 'כשרוב החבר\'ה ביחד' : 'עם פחות שחקנים'} לעומת ${better ? (fewAvg >= 0 ? '+' : '') + fewAvg : (manyAvg >= 0 ? '+' : '') + manyAvg}`);
+        bestGroupDyn = {
+          diff,
+          line: `📊 ${better ? 'חברה טובה' : 'צר בשולחן'}: ${p.name} בממוצע ${better ? (manyAvg >= 0 ? '+' : '') + manyAvg : (fewAvg >= 0 ? '+' : '') + fewAvg} ${better ? 'כשרוב החבר\'ה ביחד' : 'עם פחות שחקנים'} לעומת ${better ? (fewAvg >= 0 ? '+' : '') + fewAvg : (manyAvg >= 0 ? '+' : '') + manyAvg}`
+        };
       }
     }
   }
+  if (bestGroupDyn) storylines.push(bestGroupDyn.line);
 
-  // === STORYLINE TYPE 6: Sporting dominance in shared games (sporting record, zero money gaps) ===
-  const h2hSportingNamed = new Set<string>();
-  const h2hDominancePairs = h2hResults
-    .filter(h => h.sharedGames >= 4 && Math.abs(h.aWins - h.bWins) >= 2)
-    .sort((a, b) => (Math.abs(b.aWins - b.bWins) / b.sharedGames) - (Math.abs(a.aWins - a.bWins) / a.sharedGames));
-  for (const h of h2hDominancePairs) {
-    const stronger = h.aWins > h.bWins ? h.a : h.b;
-    const weaker = h.aWins > h.bWins ? h.b : h.a;
-    if (h2hSportingNamed.has(stronger) || h2hSportingNamed.has(weaker)) continue;
-    h2hSportingNamed.add(stronger);
-    h2hSportingNamed.add(weaker);
-    const strongerWins = Math.max(h.aWins, h.bWins);
-    const weakerWins = Math.min(h.aWins, h.bWins);
-    storylines.push(`🥊 עליונות ספורטיבית: במפגשים ביניהם בכל הזמנים (${h.sharedGames} משחקים), ${stronger} מוביל במאזן ${strongerWins}:${weakerWins} מול ${weaker}`);
-    if (h2hSportingNamed.size >= 4) break;
-  }
-
-  // === STORYLINE TYPE 7: H2H win streak ===
-  for (const h of h2hResults) {
+  // === STORYLINE TYPE 6: H2H win streak (only dramatic 4+ streaks, capped at 1) ===
+  const h2hStreaks = h2hResults
+    .filter(h => Math.max(h.aConsecutiveWins, h.bConsecutiveWins) >= 4)
+    .sort((a, b) => Math.max(b.aConsecutiveWins, b.bConsecutiveWins) - Math.max(a.aConsecutiveWins, a.bConsecutiveWins));
+  if (h2hStreaks.length > 0) {
+    const h = h2hStreaks[0];
     const consec = Math.max(h.aConsecutiveWins, h.bConsecutiveWins);
-    if (consec >= 3) {
-      const streaker = h.aConsecutiveWins > h.bConsecutiveWins ? h.a : h.b;
-      const victim = h.aConsecutiveWins > h.bConsecutiveWins ? h.b : h.a;
-      storylines.push(`🔥 רצף מול: ${streaker} ניצח את ${victim} ${consec} פעמים ברצף! ישבור את הרצף הפעם?`);
-    }
+    const streaker = h.aConsecutiveWins > h.bConsecutiveWins ? h.a : h.b;
+    const victim = h.aConsecutiveWins > h.bConsecutiveWins ? h.b : h.a;
+    storylines.push(`🔥 רצף מול: ${streaker} ניצח את ${victim} ${consec} פעמים ברצף! ישבור את הרצף הפעם?`);
   }
 
-  // === STORYLINE TYPE 8: First encounter ===
-  for (let i = 0; i < players.length; i++) {
-    for (let j = i + 1; j < players.length; j++) {
+  // === STORYLINE TYPE 7: First encounter (capped at 1) ===
+  let firstEncounterAdded = false;
+  for (let i = 0; i < players.length && !firstEncounterAdded; i++) {
+    for (let j = i + 1; j < players.length && !firstEncounterAdded; j++) {
       if (players[i].gamesPlayed === 0 || players[j].gamesPlayed === 0) continue;
       const hasH2H = h2hResults.some(h =>
         (h.a === players[i].name && h.b === players[j].name) ||
@@ -1223,22 +1218,27 @@ export const generateAIForecasts = async (
         const shared = players[j].gameHistory.filter(g => aIds.has(g.gameId));
         if (shared.length === 0) {
           storylines.push(`🤝 פגישה ראשונה: ${players[i].name} ו${players[j].name} מעולם לא שיחקו ביחד! ערב היסטורי`);
+          firstEncounterAdded = true;
         }
       }
     }
   }
 
-  // === STORYLINE TYPE 9: Ranking duel ===
+  // === STORYLINE TYPE 8: Tightest ranking duel (capped at 1) ===
   const sortedByYearProfitStory = [...playerPeriodStats].sort((a, b) => b.yearProfit - a.yearProfit);
+  let tightestDuel: { gap: number; line: string } | null = null;
   for (let i = 0; i < sortedByYearProfitStory.length - 1; i++) {
     const gap = sortedByYearProfitStory[i].yearProfit - sortedByYearProfitStory[i + 1].yearProfit;
     if (gap >= 0 && gap <= 50 && sortedByYearProfitStory[i].yearGames >= 2) {
-      // No absolute place is claimed: `i` indexes tonight's roster only, so
-      // "מקום 3" here meant third among the handful of people playing, not
-      // third in the year table the sentence names. The gap is the real fact.
-      storylines.push(`🏆 קרב דירוג: ${sortedByYearProfitStory[i].name} ו${sortedByYearProfitStory[i + 1].name} צמודים בטבלת ${currentYear} — רק ${Math.round(gap)} הפרש ביניהם!`);
+      if (!tightestDuel || gap < tightestDuel.gap) {
+        tightestDuel = {
+          gap,
+          line: `🏆 קרב דירוג: ${sortedByYearProfitStory[i].name} ו${sortedByYearProfitStory[i + 1].name} צמודים בטבלת ${currentYear} — רק ${Math.round(gap)} הפרש ביניהם!`
+        };
+      }
     }
   }
+  if (tightestDuel) storylines.push(tightestDuel.line);
 
   // === STORYLINE TYPE 10: Comeback trail ===
   for (const p of players) {
@@ -1373,26 +1373,33 @@ export const generateAIForecasts = async (
 
   const n = players.length;
 
-  // STEP 1: Build consensus game shape across all historical completed games
+  // STEP 1: Build consensus game shape across recent completed games (adapts to current stakes/dynamics)
   let templates: number[][] = [];
   try {
-    const storedGames = getAllGames();
+    const storedGames = getAllGames()
+      .filter(g => g.status === 'completed')
+      .sort((a, b) => parseGameDate(b.date).getTime() - parseGameDate(a.date).getTime());
     const storedGPs = getAllGamePlayers();
-    const completedIds = new Set(storedGames.filter(g => g.status === 'completed').map(g => g.id));
+    const completedIds = new Set(storedGames.map(g => g.id));
     const gameProfits = new Map<string, number[]>();
     for (const gp of storedGPs) {
       if (!completedIds.has(gp.gameId)) continue;
       if (!gameProfits.has(gp.gameId)) gameProfits.set(gp.gameId, []);
       gameProfits.get(gp.gameId)!.push(gp.profit);
     }
-    for (const [, profits] of gameProfits) {
+    const matchingTemplates: number[][] = [];
+    for (const g of storedGames) {
+      const profits = gameProfits.get(g.id);
+      if (!profits) continue;
       if (profits.length >= n - 1 && profits.length <= n + 1 && profits.length >= 5) {
         const sum = profits.reduce((s, v) => s + v, 0);
         const normalized = profits.map(v => v - sum / profits.length);
         normalized.sort((a, b) => b - a);
-        templates.push(normalized);
+        matchingTemplates.push(normalized);
       }
     }
+    // Prefer the most recent 40 matching games when enough history exists
+    templates = matchingTemplates.length >= 12 ? matchingTemplates.slice(0, 40) : matchingTemplates;
   } catch {
     console.warn('⚠️ Could not load game templates from storage');
   }
@@ -1445,12 +1452,15 @@ export const generateAIForecasts = async (
 
   const groupScale = Math.max(50, Math.abs(consensusShape[0]) || 80);
 
-  // Dynamic Learning: Calculate empirical situational factors from the group's historical games
-  // Self-calibrating without code changes: as new games are completed, host advantage and rust penalties auto-adapt!
+  // Dynamic Learning: Calculate empirical situational factors & forecast-residual calibration
+  // Self-calibrating without code changes: as new games are completed, host advantage and per-player forecast bias auto-adapt!
   let empiricalHostAdvantage = 0.15; // default +15% of group scale (~+20₪)
   let empiricalHostProbBonus = 0.05; // default +5% win probability
+  const playerResidualBias = new Map<string, number>();
   try {
-    const storedGames = getAllGames().filter(g => g.status === 'completed');
+    const storedGames = getAllGames()
+      .filter(g => g.status === 'completed')
+      .sort((a, b) => parseGameDate(b.date).getTime() - parseGameDate(a.date).getTime());
     const storedGPs = getAllGamePlayers();
     if (storedGames.length >= 10 && storedGPs.length >= 50) {
       const pHistMap = new Map<string, number[]>();
@@ -1482,6 +1492,36 @@ export const generateAIForecasts = async (
         const hostWinRate = hostWins / hostDeltas.length;
         empiricalHostProbBonus = Math.max(0.01, Math.min(0.08, (hostWinRate - 0.45) * 0.5));
       }
+
+      // Per-player forecast residual calibration across the last 20 games with forecasts
+      const gpByGameId = new Map<string, Map<string, number>>();
+      for (const gp of storedGPs) {
+        if (!gpByGameId.has(gp.gameId)) gpByGameId.set(gp.gameId, new Map());
+        gpByGameId.get(gp.gameId)!.set(gp.playerName, gp.profit);
+      }
+      const recentFcGames = storedGames.filter(g => g.forecasts && g.forecasts.length > 0).slice(0, 20);
+      const resAcc = new Map<string, { wSum: number; wErr: number }>();
+      recentFcGames.forEach((g, age) => {
+        const w = Math.pow(0.85, age);
+        const actuals = gpByGameId.get(g.id);
+        if (!actuals || !g.forecasts) return;
+        for (const fc of g.forecasts) {
+          const actual = actuals.get(fc.playerName);
+          if (actual === undefined) continue;
+          const err = actual - fc.expectedProfit;
+          const cur = resAcc.get(fc.playerName) || { wSum: 0, wErr: 0 };
+          cur.wSum += w;
+          cur.wErr += w * err;
+          resAcc.set(fc.playerName, cur);
+        }
+      });
+      for (const [name, { wSum, wErr }] of resAcc) {
+        // Bayesian shrinkage toward 0 (prior weight 6) prevents overreacting to 1-2 outlier nights
+        playerResidualBias.set(name, wErr / (wSum + 6));
+      }
+      if (playerResidualBias.size > 0) {
+        console.log('🔧 Dynamic residual calibration:', Array.from(playerResidualBias.entries()).map(([k, v]) => `${k}: ${v >= 0 ? '+' : ''}${Math.round(v)}`).join(', '));
+      }
     }
   } catch {
     // Keep calibrated defaults if storage is unavailable
@@ -1512,16 +1552,32 @@ export const generateAIForecasts = async (
     const halfProfit = halfGames.reduce((s, g) => s + g.profit, 0);
     const halfWins = halfGames.filter(g => g.profit > 0).length;
 
+    // Exponentially-weighted recent form (last 8 games) so hot/cold streaks register promptly
+    const recent8 = hist.slice(0, Math.min(8, hist.length));
+    let recW = 0, recP = 0, recWin = 0;
+    recent8.forEach((g, idx) => {
+      const w = Math.pow(0.82, idx);
+      recW += w;
+      recP += w * g.profit;
+      if (g.profit > 0) recWin += w;
+    });
+
     // Bayesian shrinkage (blends sample stats towards group priors to prevent small-sample distortion)
     const shrunkCareerAvg = careerProfit / (gamesPlayed + 8);
     const shrunkHalfAvg = halfGames.length > 0
       ? (halfProfit + 5 * shrunkCareerAvg) / (halfGames.length + 5)
       : shrunkCareerAvg;
+    const shrunkRecentAvg = recW > 0
+      ? (recP + 3 * shrunkHalfAvg) / (recW + 3)
+      : shrunkHalfAvg;
 
     const shrunkCareerWinRate = (wins + 0.45 * 10) / (gamesPlayed + 10);
     const shrunkHalfWinRate = halfGames.length > 0
       ? (halfWins + shrunkCareerWinRate * 5) / (halfGames.length + 5)
       : shrunkCareerWinRate;
+    const shrunkRecentWinRate = recW > 0
+      ? (recWin + 3 * shrunkHalfWinRate) / (recW + 3)
+      : shrunkHalfWinRate;
 
     // Situational Context 1: Dynamically calibrated Host Advantage
     const isHost = isHostPlayer(p.name, location);
@@ -1536,11 +1592,11 @@ export const generateAIForecasts = async (
     let streakBonus = 0;
     let streakProbBonus = 0;
     if (p.currentStreak >= 2) {
-      streakBonus = Math.min(p.currentStreak, 5) * 0.025 * groupScale;
-      streakProbBonus = Math.min(p.currentStreak, 5) * 0.02;
+      streakBonus = Math.min(p.currentStreak, 5) * 0.02 * groupScale;
+      streakProbBonus = Math.min(p.currentStreak, 5) * 0.015;
     } else if (p.currentStreak <= -2) {
-      streakBonus = Math.max(p.currentStreak, -5) * 0.03 * groupScale;
-      streakProbBonus = Math.max(p.currentStreak, -5) * 0.025;
+      streakBonus = Math.max(p.currentStreak, -5) * 0.02 * groupScale;
+      streakProbBonus = Math.max(p.currentStreak, -5) * 0.015;
     }
 
     // Situational Context 4: Head-to-Head roster matchup affinity
@@ -1563,12 +1619,17 @@ export const generateAIForecasts = async (
       }
     }
 
-    // Combined Win Probability (bounded to [0.12, 0.82])
-    let winProb = 0.60 * shrunkCareerWinRate + 0.40 * shrunkHalfWinRate + hostProbBonus + rustProbPenalty + streakProbBonus + h2hProbBonus;
-    winProb = Math.max(0.12, Math.min(0.82, winProb));
+    // Situational Context 5: Dynamic Forecast-Residual Bias Correction
+    const resBias = playerResidualBias.get(p.name) || 0;
+    const biasStrengthAdj = Math.max(-0.25 * groupScale, Math.min(0.25 * groupScale, resBias * 0.35));
+    const biasProbAdj = Math.max(-0.08, Math.min(0.08, (resBias / groupScale) * 0.12));
+
+    // Combined Win Probability (bounded to [0.15, 0.76] to avoid overconfident lock-ins)
+    let winProb = 0.35 * shrunkCareerWinRate + 0.30 * shrunkHalfWinRate + 0.35 * shrunkRecentWinRate + hostProbBonus + rustProbPenalty + streakProbBonus + h2hProbBonus + biasProbAdj;
+    winProb = Math.max(0.15, Math.min(0.76, winProb));
 
     // Combined Strength Score
-    const strengthScore = 0.55 * shrunkCareerAvg + 0.45 * shrunkHalfAvg + hostBonus + rustPenalty + streakBonus + h2hBonus;
+    const strengthScore = 0.35 * shrunkCareerAvg + 0.30 * shrunkHalfAvg + 0.35 * shrunkRecentAvg + hostBonus + rustPenalty + streakBonus + h2hBonus + biasStrengthAdj;
 
     // Volatility (std dev of recent results)
     const recent10 = hist.slice(0, Math.min(10, hist.length)).map(g => g.profit);
@@ -1588,11 +1649,8 @@ export const generateAIForecasts = async (
   });
 
   // STEP 3b: Dynamic Roster Volatility Scaling
-  // An aggressive lineup with high-volatility players naturally produces wider profit/loss spreads,
-  // while a cautious, conservative lineup produces tighter spreads.
-  // Dynamically scales the consensus distribution based on the participating players' recent variance.
   const rosterAvgVol = playerEvals.reduce((s, pe) => s + pe.volatility, 0) / (n || 1);
-  const dynamicScale = Math.max(0.75, Math.min(1.05, 0.88 * Math.sqrt(rosterAvgVol / 115)));
+  const dynamicScale = Math.max(0.70, Math.min(1.00, 0.80 * Math.sqrt(rosterAvgVol / 115)));
 
   let template = consensusShape.map(v => Math.round(v * dynamicScale));
   const templateMean = template.reduce((s, v) => s + v, 0) / n;
@@ -1603,36 +1661,42 @@ export const generateAIForecasts = async (
   }
   template.sort((a, b) => b - a);
 
-  // STEP 4: Calibrated Stochastic Assignment (Controlled Variance)
-  // Each player's position is sampled using their Logit(winProb) + controlled logistic noise (tau=0.28).
-  // Strong players (e.g. ליאור) win ~75-85% of games in forecasts, but will lose in ~15-25% of games.
-  // Underdogs have legitimate breakout nights, giving the group authentic variety while maintaining high accuracy.
-  const TAU = 0.28;
+  // STEP 4: Calibrated Stochastic Assignment (Controlled Variance + Strength Blending)
+  // Combines Logit(winProb) with normalized strengthScore + controlled logistic noise (tau=0.22).
+  // Blending template[idx] (45%) with expected strengthScore (55%) preserves realistic magnitudes
+  // while preventing top favorites from being pinned to ~+200 every single night.
+  const TAU = 0.22;
   const scoredRoster = playerEvals.map(pe => {
     const logit = Math.log(pe.winProb / (1 - pe.winProb));
+    const strZ = pe.strengthScore / (groupScale * 0.35);
     const u = Math.min(1 - 1e-9, Math.max(1e-9, Math.random()));
     const noise = Math.log(u / (1 - u));
-    const drawScore = logit + TAU * noise;
+    const drawScore = 0.65 * logit + 0.35 * strZ + TAU * noise;
     return { ...pe, drawScore };
   }).sort((a, b) => b.drawScore - a.drawScore);
 
-  // Assign players to consensus template slots
+  const TEMPLATE_BLEND = 0.55;
   const playerSuggestions = scoredRoster.map((pe, idx) => ({
     name: pe.name,
-    suggested: Math.round(template[idx]),
+    suggested: Math.round((1 - TEMPLATE_BLEND) * template[idx] + TEMPLATE_BLEND * pe.strengthScore),
   }));
 
-  // Fine-tune slightly for natural variety (+/- 6%)
+  // Fine-tune slightly for natural variety (+/- 5%)
   playerSuggestions.forEach(p => {
-    p.suggested = Math.round(p.suggested * (0.94 + Math.random() * 0.12));
+    p.suggested = Math.round(p.suggested * (0.95 + Math.random() * 0.10));
   });
 
-  // Strict Zero-Sum Enforcement
-  const finalSum = playerSuggestions.reduce((s, p) => s + p.suggested, 0);
-  if (finalSum !== 0) {
-    const smIdx = playerSuggestions.reduce((mi, p, i) =>
-      Math.abs(p.suggested) < Math.abs(playerSuggestions[mi].suggested) ? i : mi, 0);
-    playerSuggestions[smIdx].suggested -= finalSum;
+  // Strict Zero-Sum Enforcement (distribute mean shift first, then 1-shekel remainder)
+  const rawSum = playerSuggestions.reduce((s, p) => s + p.suggested, 0);
+  if (rawSum !== 0 && n > 0) {
+    const avgShift = Math.round(rawSum / n);
+    playerSuggestions.forEach(p => { p.suggested -= avgShift; });
+    const finalSum = playerSuggestions.reduce((s, p) => s + p.suggested, 0);
+    if (finalSum !== 0) {
+      const smIdx = playerSuggestions.reduce((mi, p, i) =>
+        Math.abs(p.suggested) < Math.abs(playerSuggestions[mi].suggested) ? i : mi, 0);
+      playerSuggestions[smIdx].suggested -= finalSum;
+    }
   }
 
   // STEP 5: Context-Driven Surprise Detection
@@ -1661,14 +1725,14 @@ export const generateAIForecasts = async (
         description: `שחקן חזק ומוביל (ממוצע ${Math.round(pe.careerAvg)}) שמסומן להתמודד עם שולחן מאתגר והפסד צפוי!`
       });
     }
-    // Streak breaker: player on 3+ streak facing a turnaround
-    else if (pl.currentStreak >= 3 && s.suggested <= -15) {
+    // Streak breaker: player on 3+ streak facing a clear turnaround
+    else if (pl.currentStreak >= 3 && s.suggested <= -30) {
       detectedSurprises.push({
         name: s.name,
         type: 'streak_breaker',
         description: `רצף מרשים של ${pl.currentStreak} נצחונות שעומד בפני מבחן בלימה קשוח!`
       });
-    } else if (pl.currentStreak <= -3 && s.suggested >= 20) {
+    } else if (pl.currentStreak <= -3 && s.suggested >= 25) {
       detectedSurprises.push({
         name: s.name,
         type: 'streak_breaker',
@@ -1680,7 +1744,7 @@ export const generateAIForecasts = async (
   // Limit surprises to at most 2 per game
   const validSurprises = detectedSurprises.slice(0, 2);
   const surpriseNames = new Set(validSurprises.map(s => s.name));
-  const surpriseText = validSurprises.length > 0 
+  const surpriseText = validSurprises.length > 0
     ? `\n🎲 הפתעות (שחקנים אלו מסומנים כהפתעה — הטון שלהם צריך לשקף את זה):\n` + validSurprises.map(s => `- ${s.name}: ${s.description}`).join('\n')
     : '';
 
@@ -1691,7 +1755,7 @@ export const generateAIForecasts = async (
   console.log(`🎰 Consensus shape: [${template.map(t => t >= 0 ? '+' + t : '' + t).join(', ')}]`);
   console.log(`📏 Strength scores: ${[...playerEvals].sort((a, b) => b.strengthScore - a.strengthScore).map(s => `${s.name}(${Math.round(s.strengthScore)})`).join(' > ')}`);
   console.log(`🎯 Assigned order: ${scoredRoster.map(s => s.name).join(' > ')}`);
-  
+
   // Pre-calculate year profit for all players to sort by 2026 ranking
   const playersWithYearStats = players.map(p => {
     const thisYearGames = p.gameHistory.filter(g => parseGameDate(g.date).getFullYear() === currentYear);
@@ -1701,7 +1765,7 @@ export const generateAIForecasts = async (
       yearGames: thisYearGames.length
     };
   });
-  
+
   // Sort by YEAR PROFIT (2026) - this is "tonight's" ranking!
   const tonightRanking = [...playersWithYearStats].sort((a, b) => b.yearProfit - a.yearProfit);
 
@@ -1723,7 +1787,7 @@ export const generateAIForecasts = async (
       below: below ? { name: below.name, gap: Math.round(me.profit - below.profit) } : null,
     };
   };
-  
+
   // ========== ANGLE ASSIGNMENT ==========
   // Each player gets two independent instructions:
   //   angle — WHICH fact anchors the sentence, picked purely on how much that
@@ -1742,15 +1806,16 @@ export const generateAIForecasts = async (
 
   const angleUsed = new Map<AngleType, number>();
   // ranking_battle and defending are both "a number separates you from X", so
-  // they share one budget rather than getting three slots each. Capped strictly at 2
-  // across the table so other players get rivalries, streaks, form, and comebacks.
+  // they share one budget (capped at 1 across the table) and rivalry is capped
+  // at 1 too, so most players get personal form, streaks, milestones, and comebacks
+  // rather than repetitive "leading over X" comparisons.
   const GAP_ANGLES: AngleType[] = ['ranking_battle', 'defending'];
-  const gapBudget = 2;
+  const gapBudget = 1;
   const gapUsed = () => GAP_ANGLES.reduce((sum, a) => sum + (angleUsed.get(a) || 0), 0);
   const angleCap = (a: AngleType): number => {
-    if (a === 'rivalry') return 3;
-    if (a === 'streak') return 2;
-    if (a === 'milestone') return 2;
+    if (a === 'rivalry') return 1;
+    if (a === 'form') return 3;
+    if (a === 'streak' || a === 'big_last_game' || a === 'comeback' || a === 'milestone' || a === 'dark_horse') return 2;
     return 2;
   };
 
@@ -1780,7 +1845,7 @@ export const generateAIForecasts = async (
 
   playersWithYearStats.forEach(p => {
     const currentHalfGames = getHalfGames(p, currentYear, currentHalf);
-    const periodAvg = currentHalfGames.length > 0 
+    const periodAvg = currentHalfGames.length > 0
       ? Math.round(currentHalfGames.reduce((sum, g) => sum + g.profit, 0) / currentHalfGames.length) : 0;
     const allTimeAvg = Math.round(p.avgProfit);
     const winRate = p.gamesPlayed > 0 ? Math.round((p.winCount / p.gamesPlayed) * 100) : 0;
@@ -1819,15 +1884,15 @@ export const generateAIForecasts = async (
         let descPositive = '';
         let descNegative = '';
 
-        if (myConsec >= 2) {
+        if (myConsec >= 4) {
           priority = 3;
           descPositive = `שליטה מול ${oppName} עם ${myConsec} נצחונות רצופים במפגשים ביניהם — עליונות מנטלית וביטחון גבוה בשולחן`;
           descNegative = `רצף של ${myConsec} נצחונות על ${oppName} עומד למבחן מול יריב שנחוש לנקום`;
-        } else if (oppConsec >= 2) {
+        } else if (oppConsec >= 4) {
           priority = 3;
           descPositive = `הזדמנות לשבור רצף של ${oppConsec} הפסדים מול ${oppName} — נחישות למהפך במצ'אפ הישיר`;
           descNegative = `מוקש מול ${oppName} (${oppConsec} נצחונות רצופים ליריבו) — יריב קשוח שמקשה עליו בשולחן`;
-        } else if (h.sharedGames >= 4 && Math.abs(myWins - oppWins) >= 2) {
+        } else if (h.sharedGames >= 6 && Math.abs(myWins - oppWins) >= 4) {
           priority = 2;
           if (myWins > oppWins) {
             descPositive = `עליונות ספורטיבית מול ${oppName} (מאזן ${myWins}:${oppWins} ב-${h.sharedGames} מפגשים ביניהם) — ביטחון גבוה במצ'אפ הישיר`;
@@ -1836,7 +1901,7 @@ export const generateAIForecasts = async (
             descPositive = `הזדמנות לצמצם מאזן נחות מול ${oppName} (${oppWins}:${myWins} לרעתו) — מוטיבציה גבוהה במפגש הישיר`;
             descNegative = `מאזן קשה מול ${oppName} (${oppWins}:${myWins} לרעתו ב-${h.sharedGames} משחקים) — יריב עיקש שמקשה עליו בשולחן`;
           }
-        } else if (h.sharedGames >= 5 && Math.abs(myWins - oppWins) <= 1) {
+        } else if (h.sharedGames >= 8 && Math.abs(myWins - oppWins) <= 1) {
           priority = 1;
           descPositive = `קרב צמוד מול ${oppName} (${myWins}:${oppWins} במשחקים ביניהם) — הזדמנות לשבור שוויון ולהכריע את היריבות`;
           descNegative = `מאבק צמוד ומתוח מול ${oppName} (${myWins}:${oppWins}) — קרב מתיש שמחייב זהירות`;
@@ -1878,22 +1943,18 @@ export const generateAIForecasts = async (
           ? `התאוששות מרצף של ${Math.abs(p.currentStreak)} הפסדים — זיהוי הזדמנות לשבירת הבצורת וחזרה למסלול הנצחונות`
           : `המשך לחץ ושחיקה מרצף של ${Math.abs(p.currentStreak)} הפסדים — המומנטום השלילי והיריבים הקשים צפויים להמשיך לגבות מחיר כספי בשולחן, כשהמאבק הוא על זהירות מרבית והגבלת הפסדים מול שולחן מאתגר ללא שום הבטחה לשבירת בצורת`);
       }
-    } else if (isPositive && gapToAbove <= 150 && gapToAbove > 0 && halfRank > 1 && nb?.above && canUse('ranking_battle')) {
-      const abovePresence = tonightNamesSet.has(nb.above.name) ? '' : ' (שלא משתתף במשחק הקרוב)';
-      assign('ranking_battle', `קרב צמוד על מקום ${halfRank - 1} מול ${nb.above.name}${abovePresence} (פער של ${gapToAbove} שקלים בלבד) — עמדת תקיפה נחושה לעקיפה וטיפוס`);
-    } else if (!isPositive && gapToBelow <= 150 && gapToBelow > 0 && nb?.below && canUse('defending')) {
-      const belowPresence = tonightNamesSet.has(nb.below.name) ? '' : ' (שלא משתתף במשחק הקרוב)';
-      assign('defending', `הגנה שברירית על מקום ${halfRank} (יתרון של ${gapToBelow} שקלים בלבד על ${nb.below.name}${belowPresence}) — לחץ הגנתי כבד וסכנת הידרדרות`);
-    } else if (gapToAbove <= 150 && gapToAbove > 0 && halfRank > 1 && nb?.above && canUse('ranking_battle')) {
-      const abovePresence = tonightNamesSet.has(nb.above.name) ? '' : ' (שלא משתתף במשחק הקרוב)';
+    } else if (isPositive && gapToAbove <= 80 && gapToAbove > 0 && halfRank > 1 && nb?.above && tonightNamesSet.has(nb.above.name) && canUse('ranking_battle')) {
+      assign('ranking_battle', `קרב צמוד על מקום ${halfRank - 1} מול ${nb.above.name} (פער של ${gapToAbove} שקלים בלבד) — עמדת תקיפה נחושה לעקיפה וטיפוס`);
+    } else if (!isPositive && gapToBelow <= 80 && gapToBelow > 0 && nb?.below && tonightNamesSet.has(nb.below.name) && canUse('defending')) {
+      assign('defending', `הגנה שברירית על מקום ${halfRank} (יתרון של ${gapToBelow} שקלים בלבד על ${nb.below.name}) — לחץ הגנתי כבד וסכנת הידרדרות`);
+    } else if (gapToAbove <= 80 && gapToAbove > 0 && halfRank > 1 && nb?.above && tonightNamesSet.has(nb.above.name) && canUse('ranking_battle')) {
       assign('ranking_battle', isPositive
-        ? `קרב צמוד על מקום ${halfRank - 1} מול ${nb.above.name}${abovePresence} (פער של ${gapToAbove} שקלים בלבד) — עמדת תקיפה נחושה לעקיפה וטיפוס`
-        : `קרב צמוד על מקום ${halfRank - 1} מול ${nb.above.name}${abovePresence} (פער של ${gapToAbove} שקלים) — קושי לצמצם את המרחק תחת לחץ השולחן`);
-    } else if (gapToBelow <= 150 && gapToBelow > 0 && nb?.below && canUse('defending')) {
-      const belowPresence = tonightNamesSet.has(nb.below.name) ? '' : ' (שלא משתתף במשחק הקרוב)';
+        ? `קרב צמוד על מקום ${halfRank - 1} מול ${nb.above.name} (פער של ${gapToAbove} שקלים בלבד) — עמדת תקיפה נחושה לעקיפה וטיפוס`
+        : `קרב צמוד על מקום ${halfRank - 1} מול ${nb.above.name} (פער של ${gapToAbove} שקלים) — קושי לצמצם את המרחק תחת לחץ השולחן`);
+    } else if (gapToBelow <= 80 && gapToBelow > 0 && nb?.below && tonightNamesSet.has(nb.below.name) && canUse('defending')) {
       assign('defending', isPositive
-        ? `הגנה על מקום ${halfRank} ביתרון של ${gapToBelow} שקלים מעל ${nb.below.name}${belowPresence} — שליטה בשולחן ועמדת הובלה שמבצרת את מעמדו`
-        : `הגנה שברירית על מקום ${halfRank} (יתרון של ${gapToBelow} שקלים בלבד על ${nb.below.name}${belowPresence}) — לחץ הגנתי כבד וסכנת הידרדרות`);
+        ? `הגנה על מקום ${halfRank} ביתרון של ${gapToBelow} שקלים מעל ${nb.below.name} — שליטה בשולחן ועמדת הובלה שמבצרת את מעמדו`
+        : `הגנה שברירית על מקום ${halfRank} (יתרון של ${gapToBelow} שקלים בלבד על ${nb.below.name}) — לחץ הגנתי כבד וסכנת הידרדרות`);
     } else if (topRivalry && canUse('rivalry')) {
       assign('rivalry', isPositive ? topRivalry.descPositive : topRivalry.descNegative);
     } else if (nearMilestone && canUse('milestone')) {
@@ -1922,14 +1983,10 @@ export const generateAIForecasts = async (
         assign('default', isPositive
           ? `משחק קודם מוצלח (${lastGameProfit > 0 ? '+' : ''}${Math.round(lastGameProfit)} שקלים) — תנופה טובה לפתיחה`
           : `משחק קודם קשה (${lastGameProfit > 0 ? '+' : ''}${Math.round(lastGameProfit)} שקלים) — צורך במשחק מבוקר וזהיר`);
-      } else if (nb?.above) {
+      } else if (currentHalfGames.length >= 2) {
         assign('default', isPositive
-          ? `מרחק של ${nb.above.gap} שקלים מ${nb.above.name} בטבלת ${currentPeriodLabel} — יעד מוגדר לעקיפה`
-          : `מרחק של ${nb.above.gap} שקלים מ${nb.above.name} בטבלת ${currentPeriodLabel} — אתגר צמצום פער מול יריב עיקש`);
-      } else if (nb?.below) {
-        assign('default', isPositive
-          ? `יתרון של ${nb.below.gap} שקלים על ${nb.below.name} בטבלת ${currentPeriodLabel} — עמדת הובלה יציבה`
-          : `יתרון של ${nb.below.gap} שקלים על ${nb.below.name} בטבלת ${currentPeriodLabel} — לחץ צמוד שמחייב שמירה על המקום`);
+          ? `ממוצע ${periodAvg >= 0 ? '+' : ''}${periodAvg} שקלים ב${currentPeriodLabel} — בסיס יציב למשחק מבוקר והתקפי`
+          : `ממוצע ${periodAvg >= 0 ? '+' : ''}${periodAvg} שקלים ב${currentPeriodLabel} — אתגר לייצב את הקצב מול השולחן`);
       } else {
         assign('default', isPositive
           ? `${p.gamesPlayed} משחקי קריירה ו-${winRate}% נצחונות — ניסיון מוכח ויציבות בשולחן`
@@ -1941,6 +1998,46 @@ export const generateAIForecasts = async (
   console.log('🎭 Assigned angles:', playerAngles.map(a => `${a.name}: ${a.angle}/${a.tone}`).join(', '));
 
   // ========== BUILD STAT CARDS ==========
+  // Club-wide cumulative half-year & annual profit baselines (for record detection on player cards)
+  const clubBestHalfMap = new Map<string, { profit: number; games: number; name: string }>();
+  const clubBestYearMap = new Map<string, { profit: number; games: number; name: string }>();
+  for (const pl of players) {
+    for (const g of pl.gameHistory) {
+      const d = parseGameDate(g.date);
+      const y = d.getFullYear();
+      const h = d.getMonth() < 6 ? 1 : 2;
+      const hk = `${pl.name}|${y}-H${h}`;
+      const curH = clubBestHalfMap.get(hk) || { profit: 0, games: 0, name: pl.name };
+      curH.profit += g.profit;
+      curH.games += 1;
+      clubBestHalfMap.set(hk, curH);
+
+      const yk = `${pl.name}|${y}`;
+      const curY = clubBestYearMap.get(yk) || { profit: 0, games: 0, name: pl.name };
+      curY.profit += g.profit;
+      curY.games += 1;
+      clubBestYearMap.set(yk, curY);
+    }
+  }
+  const activeHalfKey = `${currentYear}-H${currentHalf}`;
+  const activeYearKey = `${currentYear}`;
+  let priorClubBestHalf = 0;
+  let priorClubBestHalfHolder = '';
+  for (const [k, v] of clubBestHalfMap) {
+    if (!k.endsWith(`|${activeHalfKey}`) && v.games >= 4 && v.profit > priorClubBestHalf) {
+      priorClubBestHalf = v.profit;
+      priorClubBestHalfHolder = v.name;
+    }
+  }
+  let priorClubBestYear = 0;
+  let priorClubBestYearHolder = '';
+  for (const [k, v] of clubBestYearMap) {
+    if (!k.endsWith(`|${activeYearKey}`) && v.games >= 6 && v.profit > priorClubBestYear) {
+      priorClubBestYear = v.profit;
+      priorClubBestYearHolder = v.name;
+    }
+  }
+
   // Shuffle player order in the prompt to avoid AI bias toward first-listed players
   const shuffledPlayers = [...playersWithYearStats].sort(() => Math.random() - 0.5);
   // Per-player data card, also stashed by name so a targeted retry can
@@ -1949,11 +2046,11 @@ export const generateAIForecasts = async (
   const playerDataText = shuffledPlayers.map(p => {
     const lastGame = p.gameHistory[0];
     const isNewPlayer = p.gamesPlayed === 0 || p.gameHistory.length === 0;
-    const lastGameResult = lastGame 
-      ? (lastGame.profit > 0 ? `ניצח \u200E+${Math.round(lastGame.profit)}` : 
-         lastGame.profit < 0 ? `הפסיד ${Math.round(lastGame.profit)}` : 'יצא באפס')
+    const lastGameResult = lastGame
+      ? (lastGame.profit > 0 ? `ניצח \u200E+${Math.round(lastGame.profit)}` :
+        lastGame.profit < 0 ? `הפסיד ${Math.round(lastGame.profit)}` : 'יצא באפס')
       : 'שחקן חדש - אין היסטוריה';
-    
+
     const actualStreak = p.currentStreak;
     let streakLine = '';
     if (actualStreak >= 3) streakLine = `רצף פעיל: 🔥 ${actualStreak} נצחונות ברצף!`;
@@ -1970,7 +2067,7 @@ export const generateAIForecasts = async (
       periodGames = prevHalfGames;
       periodLabel = prevPeriod.label;
     }
-    const periodAvg = periodGames.length > 0 
+    const periodAvg = periodGames.length > 0
       ? Math.round(periodGames.reduce((sum, g) => sum + g.profit, 0) / periodGames.length) : 0;
 
     // Only claim a standing when the card's period label IS the current half
@@ -2081,6 +2178,57 @@ export const generateAIForecasts = async (
         }
       }
 
+      // Cumulative half-year & annual profit record checks (personal and club)
+      const pHalfProfits = new Map<string, { profit: number; games: number }>();
+      const pYearProfits = new Map<string, { profit: number; games: number }>();
+      for (const g of p.gameHistory) {
+        const d = parseGameDate(g.date);
+        const y = d.getFullYear();
+        const h = d.getMonth() < 6 ? 1 : 2;
+        const hk = `${y}-H${h}`;
+        const curH = pHalfProfits.get(hk) || { profit: 0, games: 0 };
+        curH.profit += g.profit;
+        curH.games += 1;
+        pHalfProfits.set(hk, curH);
+
+        const yk = `${y}`;
+        const curY = pYearProfits.get(yk) || { profit: 0, games: 0 };
+        curY.profit += g.profit;
+        curY.games += 1;
+        pYearProfits.set(yk, curY);
+      }
+      const curHalfEntry = pHalfProfits.get(activeHalfKey);
+      const curHalfTot = Math.round(curHalfEntry?.profit || 0);
+      let prevPersonalBestHalf = 0;
+      for (const [k, v] of pHalfProfits) {
+        if (k !== activeHalfKey && v.games >= 3 && v.profit > prevPersonalBestHalf) prevPersonalBestHalf = v.profit;
+      }
+      if ((curHalfEntry?.games || 0) >= 3 && curHalfTot > 0) {
+        if (priorClubBestHalf > 0 && curHalfTot > priorClubBestHalf) {
+          lines.push(`👑 שיא מועדון היסטורי ברווח מצטבר לחציון (${currentPeriodLabel}): \u200E+${curHalfTot} שקלים — שבר את שיא הקבוצה הקודם (${Math.round(priorClubBestHalf)} של ${priorClubBestHalfHolder})!`);
+        } else if (prevPersonalBestHalf > 0 && curHalfTot > prevPersonalBestHalf) {
+          lines.push(`🏆 שיא אישי ברווח מצטבר לחציון (${currentPeriodLabel}): \u200E+${curHalfTot} שקלים (עבר את שיאו הקודם: ${Math.round(prevPersonalBestHalf)})!`);
+        } else if (prevPersonalBestHalf > 0 && prevPersonalBestHalf - curHalfTot > 0 && prevPersonalBestHalf - curHalfTot <= 150) {
+          lines.push(`🎯 קרוב לשיא רווח אישי בחציון (${currentPeriodLabel}): מרחק ${Math.round(prevPersonalBestHalf - curHalfTot)} שקלים משבירת שיאו (${Math.round(prevPersonalBestHalf)})`);
+        }
+      }
+
+      const curYearEntry = pYearProfits.get(activeYearKey);
+      const curYearTot = Math.round(curYearEntry?.profit || 0);
+      let prevPersonalBestYear = 0;
+      for (const [k, v] of pYearProfits) {
+        if (k !== activeYearKey && v.games >= 4 && v.profit > prevPersonalBestYear) prevPersonalBestYear = v.profit;
+      }
+      if ((curYearEntry?.games || 0) >= 4 && curYearTot > 0) {
+        if (priorClubBestYear > 0 && curYearTot > priorClubBestYear) {
+          lines.push(`👑 שיא מועדון היסטורי ברווח שנתי (${currentYear}): \u200E+${curYearTot} שקלים — שבר את שיא השנה של הקבוצה (${Math.round(priorClubBestYear)} של ${priorClubBestYearHolder})!`);
+        } else if (prevPersonalBestYear > 0 && curYearTot > prevPersonalBestYear) {
+          lines.push(`🏆 שיא אישי ברווח שנתי (${currentYear}): \u200E+${curYearTot} שקלים (עבר את שיאו הקודם: ${Math.round(prevPersonalBestYear)})!`);
+        } else if (prevPersonalBestYear > 0 && prevPersonalBestYear - curYearTot > 0 && prevPersonalBestYear - curYearTot <= 150) {
+          lines.push(`🎯 קרוב לשיא רווח שנתי (${currentYear}): מרחק ${Math.round(prevPersonalBestYear - curYearTot)} שקלים משבירת שיאו (${Math.round(prevPersonalBestYear)})`);
+        }
+      }
+
       if (thisYearGamesList.length >= 4) {
         const thisYearWins = thisYearGamesList.filter(g => g.profit > 0);
         const yearBest = thisYearWins.length >= 2 ? Math.max(...thisYearWins.map(g => g.profit)) : 0;
@@ -2092,30 +2240,22 @@ export const generateAIForecasts = async (
         }
       }
 
-      if (nb?.above && nb.above.gap > 0) {
-        const aboveNote = tonightNamesSet.has(nb.above.name) ? '' : ' — לא בשולחן הפעם';
-        if (nb.above.gap <= 80) {
-          lines.push(`פער בטבלת ${periodLabel}: ${nb.above.gap} מאחורי מקום ${nb.rank - 1} (${nb.above.name}${aboveNote}) (⚔️ קרב עקיפה ריאלי: פיגור קטן של ${nb.above.gap} שקלים בלבד — ניצחון במשחק הקרוב עשוי לחולל עקיפה מיידית וטיפוס בדירוג!)`);
-        } else {
-          lines.push(`פער בטבלת ${periodLabel}: ${nb.above.gap} מאחורי מקום ${nb.rank - 1} (${nb.above.name}${aboveNote})`);
-        }
+      if (nb?.above && nb.above.gap > 0 && nb.above.gap <= 80 && tonightNamesSet.has(nb.above.name)) {
+        lines.push(`פער בטבלת ${periodLabel}: ${nb.above.gap} מאחורי מקום ${nb.rank - 1} (${nb.above.name}) (⚔️ קרב עקיפה ריאלי: פיגור קטן של ${nb.above.gap} שקלים בלבד — ניצחון במשחק הקרוב עשוי לחולל עקיפה מיידית וטיפוס בדירוג!)`);
       }
-      if (nb?.below && nb.below.gap > 0) {
-        const belowNote = tonightNamesSet.has(nb.below.name) ? '' : ' — לא בשולחן הפעם';
-        if (nb.below.gap <= 80) {
-          lines.push(`יתרון בטבלת ${periodLabel}: ${nb.below.gap} על מקום ${nb.rank + 1} (${nb.below.name}${belowNote}) (🛡️ הגנה שברירית על מקום ${nb.rank}: יתרון של ${nb.below.gap} שקלים בלבד — סכנת עקיפה מיידית!)`);
-        } else {
-          lines.push(`יתרון בטבלת ${periodLabel}: ${nb.below.gap} על מקום ${nb.rank + 1} (${nb.below.name}${belowNote})`);
-        }
+      if (nb?.below && nb.below.gap > 0 && nb.below.gap <= 80 && tonightNamesSet.has(nb.below.name)) {
+        lines.push(`יתרון בטבלת ${periodLabel}: ${nb.below.gap} על מקום ${nb.rank + 1} (${nb.below.name}) (🛡️ הגנה שברירית על מקום ${nb.rank}: יתרון של ${nb.below.gap} שקלים בלבד — סכנת עקיפה מיידית!)`);
       }
       if (p.daysSinceLastGame >= 20 && p.daysSinceLastGame < 900) {
         lines.push(`חזרה: אחרי ${p.daysSinceLastGame} ימים`);
       }
     }
 
-    // Directional head-to-head matchup facts against tonight's opponents (SPORTING ONLY — zero all-time money gaps)
+    // Dramatic head-to-head matchup facts only (4+ consecutive wins or 72%+ over 6+ games),
+    // and only surfaced on the card when the player's angle is 'rivalry' or it's an extreme streak.
+    // This prevents flooding every player card with routine 5:4 / 2-win H2H notes.
     const playerH2H = h2hResults
-      .filter(h => (h.a === p.name || h.b === p.name) && h.sharedGames >= 2)
+      .filter(h => (h.a === p.name || h.b === p.name) && h.sharedGames >= 4)
       .map(h => {
         const isA = h.a === p.name;
         const oppName = isA ? h.b : h.a;
@@ -2135,15 +2275,15 @@ export const generateAIForecasts = async (
 
     if (suggestion < 0) {
       const toughMatchups = playerH2H.filter(m =>
-        m.oppConsec >= 2 || (m.sharedGames >= 4 && m.oppWins > m.myWins)
+        m.oppConsec >= 4 || (m.sharedGames >= 6 && m.oppWins - m.myWins >= 4)
       ).sort((a, b) => (b.oppConsec - a.oppConsec) || ((b.oppWins - b.myWins) - (a.oppWins - a.myWins)));
 
-      if (toughMatchups.length > 0) {
-        const topTough = toughMatchups.slice(0, 2).map(m => {
-          if (m.oppConsec >= 2) return `ספג ${m.oppConsec} הפסדים רצופים מול ${m.oppName}`;
-          return `מאזן שלילי של ${m.oppWins}:${m.myWins} לרעתו מול ${m.oppName} (${m.sharedGames} משחקים ביניהם)`;
-        }).join('; ');
-        lines.push(`⚠️ מצ'אפים קשים מול שחקני הערב (ספורטיבי): ${topTough}`);
+      if (toughMatchups.length > 0 && angle?.angle === 'rivalry') {
+        const m = toughMatchups[0];
+        const topTough = m.oppConsec >= 4
+          ? `ספג ${m.oppConsec} הפסדים רצופים מול ${m.oppName}`
+          : `מאזן שלילי של ${m.oppWins}:${m.myWins} לרעתו מול ${m.oppName} (${m.sharedGames} משחקים ביניהם)`;
+        lines.push(`⚠️ מצ'אפ קשה חריג הערב (ספורטיבי): ${topTough}`);
       }
 
       if (actualStreak >= 2) {
@@ -2153,15 +2293,15 @@ export const generateAIForecasts = async (
       }
     } else if (suggestion > 0) {
       const favorableMatchups = playerH2H.filter(m =>
-        m.myConsec >= 2 || (m.sharedGames >= 4 && m.myWins > m.oppWins)
+        m.myConsec >= 4 || (m.sharedGames >= 6 && m.myWins - m.oppWins >= 4)
       ).sort((a, b) => (b.myConsec - a.myConsec) || ((b.myWins - b.oppWins) - (a.myWins - a.oppWins)));
 
-      if (favorableMatchups.length > 0) {
-        const topFav = favorableMatchups.slice(0, 2).map(m => {
-          if (m.myConsec >= 2) return `מחזיק ברצף של ${m.myConsec} נצחונות ישירים על ${m.oppName}`;
-          return `מאזן עדיף של ${m.myWins}:${m.oppWins} לטובתו מול ${m.oppName} (${m.sharedGames} משחקים ביניהם)`;
-        }).join('; ');
-        lines.push(`🔥 יתרונות ומצ'אפים חיוביים הערב (ספורטיבי): ${topFav}`);
+      if (favorableMatchups.length > 0 && angle?.angle === 'rivalry') {
+        const m = favorableMatchups[0];
+        const topFav = m.myConsec >= 4
+          ? `מחזיק ברצף של ${m.myConsec} נצחונות ישירים על ${m.oppName}`
+          : `מאזן עדיף של ${m.myWins}:${m.oppWins} לטובתו מול ${m.oppName} (${m.sharedGames} משחקים ביניהם)`;
+        lines.push(`🔥 מצ'אפ חיובי חריג הערב (ספורטיבי): ${topFav}`);
       }
     }
 
@@ -2180,14 +2320,66 @@ export const generateAIForecasts = async (
     return card;
   }).join('\n\n');
 
-  // Build period context for the prompt
+  // Build period context for the prompt (including previous year/month recap on opening nights)
   const periodContextLines: string[] = [];
   if (periodMarkers) {
-    if (periodMarkers.isFirstGameOfMonth) periodContextLines.push(`🗓️ משחק ראשון של חודש ${periodMarkers.monthName}`);
+    if (periodMarkers.isFirstGameOfYear) {
+      periodContextLines.push(`🗓️ משחק ראשון של שנת ${periodMarkers.year} — שנה חדשה!`);
+      const prevYear = periodMarkers.year - 1;
+      const prevYearStandings = players
+        .map(pl => {
+          const yg = pl.gameHistory.filter(g => parseGameDate(g.date).getFullYear() === prevYear);
+          return { name: pl.name, games: yg.length, profit: Math.round(yg.reduce((s, g) => s + g.profit, 0)) };
+        })
+        .filter(x => x.games >= 3)
+        .sort((a, b) => b.profit - a.profit);
+      if (prevYearStandings.length > 0) {
+        const podium = prevYearStandings.slice(0, 3).map((x, i) => `${i + 1}. ${x.name} (${x.profit >= 0 ? '+' : ''}${x.profit})`).join(', ');
+        periodContextLines.push(`🏆 סיכום שנת ${prevYear} שנסגרה — אלוף השנה ופודיום: ${podium}`);
+      }
+    } else if (periodMarkers.isFirstGameOfHalf) {
+      periodContextLines.push(`🗓️ משחק ראשון של ${periodMarkers.halfLabel} — מחצית חדשה מתחילה!`);
+      const prevH = currentHalf === 1 ? { year: currentYear - 1, half: 2 as const } : { year: currentYear, half: 1 as const };
+      const prevHStandings = players
+        .map(pl => {
+          const hg = getHalfGames(pl, prevH.year, prevH.half);
+          return { name: pl.name, games: hg.length, profit: Math.round(hg.reduce((s, g) => s + g.profit, 0)) };
+        })
+        .filter(x => x.games >= 2)
+        .sort((a, b) => b.profit - a.profit);
+      if (prevHStandings.length > 0) {
+        const top2 = prevHStandings.slice(0, 2).map(x => `${x.name} (${x.profit >= 0 ? '+' : ''}${x.profit})`).join(', ');
+        periodContextLines.push(`🏅 מובילי ${formatHebrewHalf(prevH.half, prevH.year)} שנסגרה: ${top2}`);
+      }
+    }
+
+    if (periodMarkers.isFirstGameOfMonth) {
+      periodContextLines.push(`🗓️ משחק ראשון של חודש ${periodMarkers.monthName}`);
+      if (!periodMarkers.isFirstGameOfYear) {
+        const curMonthIdx = HEBREW_MONTHS.indexOf(periodMarkers.monthName);
+        if (curMonthIdx >= 0) {
+          const prevMonthIdx = curMonthIdx === 0 ? 11 : curMonthIdx - 1;
+          const prevMonthYear = curMonthIdx === 0 ? periodMarkers.year - 1 : periodMarkers.year;
+          const prevMonthName = HEBREW_MONTHS[prevMonthIdx];
+          const prevMonthStandings = players
+            .map(pl => {
+              const mg = pl.gameHistory.filter(g => {
+                const d = parseGameDate(g.date);
+                return d.getFullYear() === prevMonthYear && d.getMonth() === prevMonthIdx;
+              });
+              return { name: pl.name, games: mg.length, profit: Math.round(mg.reduce((s, g) => s + g.profit, 0)) };
+            })
+            .filter(x => x.games >= 1)
+            .sort((a, b) => b.profit - a.profit);
+          if (prevMonthStandings.length > 0) {
+            const top2 = prevMonthStandings.slice(0, 2).map(x => `${x.name} (${x.profit >= 0 ? '+' : ''}${x.profit})`).join(', ');
+            periodContextLines.push(`📆 סיכום חודש ${prevMonthName} שהסתיים — המובילים: ${top2}`);
+          }
+        }
+      }
+    }
     if (periodMarkers.isLastGameOfMonth) periodContextLines.push(`🗓️ משחק אחרון של חודש ${periodMarkers.monthName}`);
-    if (periodMarkers.isFirstGameOfHalf) periodContextLines.push(`🗓️ משחק ראשון של ${periodMarkers.halfLabel} — מחצית חדשה מתחילה!`);
     if (periodMarkers.isLastGameOfHalf) periodContextLines.push(`🗓️ משחק אחרון של ${periodMarkers.halfLabel} — סיום מחצית!`);
-    if (periodMarkers.isFirstGameOfYear) periodContextLines.push(`🗓️ משחק ראשון של ${periodMarkers.year} — שנה חדשה!`);
     if (periodMarkers.isLastGameOfYear) periodContextLines.push(`🗓️ משחק אחרון של ${periodMarkers.year} — סיום שנה!`);
   }
   const periodContextText = periodContextLines.length > 0 ? periodContextLines.join('\n') : '';
@@ -2207,63 +2399,53 @@ export const generateAIForecasts = async (
   const rosterImpactText = buildTonightRosterImpactLines(players.map(p => p.name));
   const traitBlock = buildTraitBlock(players.map(p => p.name));
 
-  const prompt = `אתה ${chosenStyle}. אתה כותב את הטקסט שפותח מפגש פוקר בין חברים ותיקים.
-המטרה: כל אחד מ-${players.length} השחקנים יקרא על עצמו משהו שהוא לא ידע, ויבין מה מונח על הפרק עבורו הפעם.
-כל הסכומים בשקלים — כסף אמיתי. כתוב "שקל/שקלים" ליד סכום, ורק ליד סכום.
+  const prompt = `אתה ${chosenStyle}, שכותב את הפתיחה הרשמית למפגש פוקר בין חברים ותיקים.
+המטרה: ליצור טקסט חי, חד ומפתיע — שכל אחד מ-${players.length} השחקנים יקרא על עצמו נתון מעניין שלא שם לב אליו, ויבין מה מונח על הכף הפעם.
+כל הסכומים בשקלים (כסף אמיתי).
 ${periodContextText ? `\n🎯 הקשר תקופתי:\n${periodContextText}\n` : ''}
 📊 כרטיסי שחקנים (${players.length} שחקנים):
 ${playerDataText}
-${participantHighlightsText ? `\n🏅 מצטייני השולחן (סטטיסטיקות מבין המשתתפים בלבד — לא שיאי קבוצה; הדירוג הכללי האמיתי מופיע בכרטיס כל שחקן):\n${participantHighlightsText}` : ''}${scaleText}
-${storylinesText ? `\n📖 סיפורי השולחן - יריבויות, נקמות, קשרים מעניינים:\n${storylinesText}` : ''}
-${milestonesText ? `\n🎯 אבני דרך ועובדות מעניינות:\n${milestonesText}` : ''}
+${participantHighlightsText ? `\n🏅 מצטייני השולחן (בין משתתפי המשחק בלבד):\n${participantHighlightsText}` : ''}${scaleText}
+${storylinesText ? `\n📖 סיפורי השולחן:\n${storylinesText}` : ''}
+${milestonesText ? `\n🎯 אבני דרך ועובדות:\n${milestonesText}` : ''}
 ${locationInsightsText ? `\n${locationInsightsText}` : ''}
 ${comboHistoryText ? `\n${comboHistoryText}` : ''}
 ${rosterImpactText}
 ${traitBlock}${surpriseText}
 
-📤 פלט JSON בפורמט הבא:
+📤 פלט JSON בלבד:
 {"preGameTeaser":"טיזר טרום-משחק","players":[{"name":"שם","highlight":"כותרת","sentence":"משפט"}]}
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-📣 preGameTeaser — טיזר טרום-משחק (חובה, 70–120 מילים):
+📣 preGameTeaser — טיזר טרום-משחק (70–120 מילים):
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-פסקה אחת רציפה, עשירה ומסקרנת בעברית שפותחת את הסיפור של המשחק הקרוב:
-• נגיעה עלילתית בכל אחד מ-${players.length} השחקנים (${players.map(p => p.name).join(', ')}): שלב את כולם דרך מוקדי העניין של השולחן — הקרב על הפסגה, מאבקי הדירוג במרכז, ומי שמחפש להפתיע או מארח את הערב. לעולם אל תשרשר שמות ברשימה יבשה ("קובי, דן, יוסי...") ואל תצמיד רשימת שמות לטענה על מפגש עבר.
-• תוכן ופרופורציה: שלב את העובדות הכי פיקנטיות מהנתונים (רצפים, יריבויות, קרבות דירוג, שיאים ואבני דרך). אם ליכטר או אייל בהרכב, שלב עבורם אבחנה אישית בטעם טוב ובאיזון מול השאר (אייל כמחולל אקשן וקופות, ליכטר כטקטיקן deep-stack מחושב). אם אחד השחקנים מארח${location ? ` (${location})` : ''}, הצג אותו כמתמודד פוקר מלא לפי נתוניו ולא רק כבעל הבית.${locationInsightsText ? ` שלב תובנות מיקום (🏠) רק אם הן באמת מפתיעות.` : ''}
-• דיוק היסטוריית הרכב (בממשק כבר מוצג כרטיס "גרעין שולחן ותיק / הרכב חוזר" לצד הטיזר): עדיף להתמקד ביריבויות ובכושר הנוכחי ולא לחזור על מספרי ההרכב. אם בכל זאת מזכירים זאת: רק כשמופיע "הרכב חוזר" מותר לציין שכל השולחן מתאחד מחדש; כשמופיע "גרעין ותיק" עם שחקנים מצטרפים, נתון החודשים/מפגשים שייך אך ורק לגרעין הוותיק ואסור לטעון שכל השחקנים נפגשים שוב יחד.
-${hasMajorPeriod ? `• 📅 אירוע תקופתי (פסקה קצרה נוספת מעבר לטיזר): ${periodMarkers?.isFirstGameOfHalf || periodMarkers?.isFirstGameOfYear ? `מחצית/שנה חדשה נפתחת — מי מועמד להוביל ומה מונח על הכף.` : ''}${periodMarkers?.isLastGameOfHalf || periodMarkers?.isLastGameOfYear ? `סיום מחצית/שנה — מי הוביל, רגעי השיא ומה עוד פתוח.` : ''}\n` : ''}
+פסקה אחת קולחת ומסקרנת שפותחת את סיפור המפגש:
+• שלב באופן טבעי את כל ${players.length} השחקנים (${players.map(p => p.name).join(', ')}) דרך מוקדי העניין שלהם בשולחן, בלי רשימות שמות יבשות.
+• התמקד במה שבאמת מרתק את הקוראים: רצפים חריגים, שינויי כושר, שיאים שבפתח, קאמבקים, דינמיקה קבוצתית וסגנונות משחק. השתמש בהשוואות ראש-בראש או פערי טבלה רק אם יש סיפור חריג ומסעיר במיוחד.
+• מארח${location ? ` (${location})` : ''} ותכונות שחקנים מהכרטיס משתלבים כתבלין טבעי לצד הניתוח המקצועי; תובנות מיקום (🏠) והיסטוריית הרכב נכנסות רק כשהן מוסיפות ערך אמיתי (הטיזר מופיע לצד כרטיס ההרכב בממשק, ואם מזכירים "גרעין ותיק" — הנתון שייך לגרעין בלבד ולא למצטרפים).
+${hasMajorPeriod ? `• 📅 אירוע תקופתי (פסקה קצרה נוספת): ${periodMarkers?.isLastGameOfYear || periodMarkers?.isLastGameOfHalf ? 'סיום מחצית/שנה — מי הוביל, רגעי השיא ומה עוד פתוח.' : periodMarkers?.isFirstGameOfYear ? `משחק ראשון של ${periodMarkers.year}! פתח בהתייחסות קצרה לסיכום שנת ${periodMarkers.year - 1} (האלוף/הפודיום שנסגרו) כנקודת זינוק לעונה החדשה.` : 'פתיחת מחצית חדשה — מי מועמד להוביל ומה מונח על הכף.'}\n` : ''}${!hasMajorPeriod && periodMarkers?.isFirstGameOfMonth ? '• 📆 משחק ראשון בחודש: אפשר לפתוח בקריצה קצרה לחודש שהסתיים ומוביליו (מההקשר התקופתי למעלה).\n' : ''}
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-📝 לכל שחקן: highlight (כותרת חדה, 3–5 מילים) + sentence (35–55 מילים, 2–3 משפטים):
+📝 לכל שחקן: highlight (3–5 מילים) + sentence (35–55 מילים, 2–3 משפטים):
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-כתוב כפרשן ספורט פנימי של השולחן — חד, קולע, ספורטיבי ונטול מטא-טקסט (ללא ביטויים כמו "וזה מסביר את התחזית", "מחזק את המספר", "מצדיק את הצפי" או "לפי המודל").
-בנה כל פסקה על 2–3 נתונים בולטים מכרטיס השחקן + משפט סיום טקטי:
-1. מעמד נוכחי: מומנטום, רצף פעיל או מיקום בטבלה.
-2. הנימוק הנתוני המרכזי (תעדוף לפיקנטריה):
-   • 🏆/🎯 קרבה לשיא או שיא שנקבע במשחק האחרון ("← נקבע במשחק האחרון!"): מרחק ניצחון אחד מהשוואת/שבירת שיא רצף נצחונות, או ניצחון שיא (או רצף בצורת שמאיים על שיא שלילי).
-   • ⚔️/🛡️ קרב עקיפה או הגנה בטבלת החציון: פער קטן של 10–80 שקלים מול יריב שנוכח בשולחן.
-   • 🔥/⚠️ מצ'אפ ראש-בראש ספורטיבי ישיר: רצף נצחונות ישיר או מאזן מפגשים מובהק (למשל 5:1) מול יריב בשולחן.
-   • 🎯 אבן דרך: משחק קריירה עגול (50/100), קאמבק אחרי היעדרות, או מאזן מיוחד אצל המארח.
-3. התאמה מוחלטת לכיוון החיזוי:
-   • כיוון רווח (פלוס): עמדת כוח, יתרון במצ'אפים, מומנטום ודומיננטיות. הכותרת משקפת פריצה, טיפוס או ביצור מעמד (אסור לתאר כמגננה, קושי או ספונסר).
-     דוגמה לחיובי: "אחרי שסגר פער של 28 שקלים מדן בטבלת החציון ומחזיק במומנטום של שני נצחונות, גיא מגיע בעמדת זינוק מעולה להשתלט על השולחן. המאזן העדיף שלו מול יריבי הערב והשליטה בקצב מעניקים לו יתרון פסיכולוגי ברור בדרך לפריצה נוספת."
-   • כיוון הפסד (מינוס — צפי להפסד כספי): חייב להיקרא בבירור כתחזית להפסד ולמזעור נזקים מול שולחן קשוח, נחיתות במצ'אפים או שחיקה מתמשכת. הכותרת משקפת לחץ כבד או מבחן הגנתי. אסור להבטיח מהפך ואסור להשתמש בביטויים כמו "לשבור את הבצורת", "שבירת בצורת", "הזדמנות לקאמבק", "שינוי כיוון", "נקודת מפנה" או "יציאה לדרך חדשה" (ביטויי שבירת בצורת מותרים אך ורק לשחקן עם צפי חיובי).
-     דוגמה לשלילי: "עם יתרון שברירי של 15 שקלים בלבד על קובי ושולחן שנושף בעורפו, אבירם ניצב בעמדת מגננה שמחייבת זהירות טקטית מרבית. מאזן נחות מול שחקני המפתח בשולחן הופך כל טעות לקריטית, והוא יצטרך להימנע מהרפתקאות כדי להגן על מעמדו בטבלה."
+כתוב כפרשן ספורט פנימי — חד, מגוון ונטול מטא-טקסט (בלי "וזה מסביר את התחזית" או "לפי המודל").
+הישען על הזווית הייחודית שבכרטיס (🎯) ושלב 2–3 נתונים בולטים:
+1. מומנטום, שיאים וכושר: רצף פעיל, שיא אישי/תקופתי או קרבה אליו, שינוי חד בממוצע ב${currentPeriodLabel}, קאמבק או אבן דרך (50/100 משחקים). הצג קרב טבלה או מצ'אפ ראש-בראש רק כשהוא מסומן בכרטיס כסיפור המרכזי של השחקן.
+2. התאמה מלאה לכיוון החיזוי הנעול (🔒) גם בכותרת וגם בפסקה:
+   • צפי חיובי (רווח): עמדת כוח, תנופה, שליטה בקצב וביטחון.
+     דוגמה: "אחרי שקבע שיא חציוני חדש של 290 שקלים במשחק הקודם והעלה את ממוצע התקופה שלו ל-65 שקלים למשחק, גיא מגיע במומנטום מצוין לשולחן. השליטה שלו בקצב והיציבות מול יריבי הערב מעניקות לו יתרון פסיכולוגי ברור בדרך לפריצה נוספת."
+   • צפי שלילי (הפסד): אתגר מול שולחן קשוח, זהירות טקטית ובלימת שחיקה — ללא הבטחת מהפך או "שבירת בצורת".
+     דוגמה: "אחרי שלושה הפסדים רצופים וירידה בממוצע ב${currentPeriodLabel}, אבירם ניצב בעמדת מגננה שמחייבת זהירות טקטית מרבית. שולחן אגרסיבי הופך כל טעות לקריטית, והוא יצטרך להימנע מהרפתקאות כדי לבלום הידרדרות נוספת."
+3. גיוון מלא: פתח כל שחקן מזווית, מבנה משפט ואוצר מילים שונים, בלי לחזור על אותם ביטויים בין שחקנים.
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-⚖️ כללי ברזל לדיוק, גיוון ועברית (לטיזר ולכל השחקנים):
+⚖️ דיוק ועברית:
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-• דיוק עובדתי (100% מתוך הכרטיס): אל תמציא נתונים או יריבויות (שחקן חדש = ציין שהוא חדש). "מצטייני הערב" (🏅) הם מבין משתתפי המשחק בלבד, לא שיאי קבוצה. מקום 1 = "מוביל", מנסה לעלות = "רודף", מגן על מקומו = "שומר". אל תכתיר שחקן כ"היציב ביותר" או "התנודתי ביותר".
-• ייחוס תקופה חובה לכל שיא: אסור לכתוב את המילה "שיא" בלי שם התקופה צמוד אליה! הבחן במפורש בין: (1) 🌟 שיא כל הזמנים / שיא קריירה (רק אם מסומן כך בכרטיס), (2) 📅 שיא שנתי ב-${currentYear}, (3) ⭐ שיא חציוני ב${currentPeriodLabel}. תוצאה טובה במשחק האחרון אינה שיא אלא אם מסומן "← נקבע במשחק האחרון!".
-• מה לא נכנס לטקסט: (1) פער כספי מצטבר כל-זמני מול יריב ("מוביל ב-2,914 ₪ על X בכל הזמנים" — השתמש רק במאזן נצחונות או רצף מפגשים ספורטיבי), (2) מספר החיזוי הנעול עצמו, (3) סך ההפסד המצטבר של שחקן בכל הזמנים ("סה\"כ ‎-807").
-• גיוון וללא קלישאות חוזרות: לכל שחקן זווית שונה (🎯), מבנה משפט אחר ואוצר מילים ייחודי. אסור לחזור על אותו ביטוי מפתח ("מבחן בלימה", "עמדת מגננה", "מזעור נזקים", "מאבק שחיקה", "מגיע רעב", "נחוש להוכיח", "הזדמנות פז", "X שקלים בלבד") אצל יותר משחקן אחד.
-• ניטרליות זמן: התחזית נקראת גם ימים לפני המשחק — אסור לכתוב "הלילה", "הערב", "היום" או תאריך/יום ספציפי. השתמש ב"הפעם", "במשחק הקרוב", "במשחק הבא".
-• דקדוק עברי ומספרים:
-  - רצף מוגדר אך ורק מ-2 משחקים ומעלה! אסור לכתוב "רצף של ניצחון אחד / הפסד אחד" (כתוב "ניצח במשחק הקודם" / "מגיע לאחר הפסד").
-  - התאמת פועל ליחיד/רבים ("מצטרפים אליהם X ו-Y", ולא "מצטרף") והתאמת מגדר קפדנית לפי (זכר)/(נקבה) בכרטיס.
-  - שם השחקן בדיוק כפי שמופיע בכרטיס. מספרים בספרות ("379 שקלים", "245 משחקים", "39%"), או במילים עד עשר בהתאמת מין מדויקת ("שלושה משחקים", "חמישה נצחונות", "שני הפסדים" מול "שלוש פעמים", "חמש קניות").`;
+• עובדות מהכרטיס בלבד: שחקן חדש מוגדר כחדש; "מצטייני הערב" (🏅) הם מבין המשתתפים בלבד; כל "שיא" או ממוצע מציין במפורש את התקופה שלו (כל הזמנים / שנת ${currentYear} / ${currentPeriodLabel}). השמט את מספר החיזוי הנעול, הפסד מצטבר כל-זמני או פער כספי כל-זמני מול יריב.
+• ניטרליות זמן: השתמש ב"הפעם" / "במשחק הקרוב" (התחזית נקראת ימים מראש — בלי "הלילה", "הערב", "היום" או תאריך).
+• עברית תקנית: רצף נספר מ-2 משחקים ומעלה; התאמת מין מדויקת לפי הכרטיס, שמות מדויקים, מספרים בספרות (או במילים עד עשר בהתאמת מין), ו"שקל/שקלים" רק ליד סכום כסף.`;
 
   console.log('🤖 AI Forecast Request for:', players.map(p => p.name).join(', '));
-  
+
   // Try each model until one works
   let forecastFallbackFrom: string | undefined;
   // Track the most informative failure so the "all models failed" throw
@@ -2275,7 +2457,7 @@ ${hasMajorPeriod ? `• 📅 אירוע תקופתי (פסקה קצרה נוספ
   let lastForecastStatus = 0;
   for (const config of getOrderedApiConfigs()) {
     console.log(`   Trying: ${config.version}/${config.model}...`);
-    
+
     try {
       const response = await proxyGeminiGenerate(config.version, config.model, apiKey, {
         contents: [{
@@ -2284,11 +2466,11 @@ ${hasMajorPeriod ? `• 📅 אירוע תקופתי (פסקה קצרה נוספ
         generationConfig: {
           maxOutputTokens: 16384,
           responseMimeType: 'application/json',
-          // Cap thinking at 512 tokens: speeds up Flash generation by ~3x (down to 6-12s)
-          // while leaving plenty of reasoning space for 8-player planning.
-          thinkingConfig: {
-            thinkingBudget: 512,
-          },
+          // Gemini 4 uses thinkingLevel ('low' keeps 8-player forecast fast ~8-15s);
+          // 3.x / 2.5 models use thinkingBudget.
+          thinkingConfig: config.model.startsWith('gemini-4-')
+            ? { thinkingLevel: 'low' }
+            : { thinkingBudget: 512 },
         }
       });
 
@@ -2343,7 +2525,7 @@ ${hasMajorPeriod ? `• 📅 אירוע תקופתי (פסקה קצרה נוספ
         lastForecastStatus = response.status;
         throw new Error(`API_ERROR: ${response.status} - ${errorMsg}`);
       }
-      
+
       console.log(`   ✅ ${config.model} responded!`);
       lastUsedModel = config.model;
       const forecastRlHeaders = readRateLimitHeaders(response);
@@ -2469,12 +2651,12 @@ ${hasMajorPeriod ? `• 📅 אירוע תקופתי (פסקה קצרה נוספ
       if (preGameTeaser && forecasts.length > 0) {
         forecasts[0].preGameTeaser = preGameTeaser;
       }
-      
+
       console.log('🔗 Merged AI text with locked predictions:', forecasts.map(f => `${f.name}: ${f.expectedProfit >= 0 ? '+' : ''}${f.expectedProfit}`).join(', '));
-      
+
       // ========== FACT-CHECK AND CORRECT AI OUTPUT ==========
       console.log('🔍 Fact-checking AI output...');
-      
+
       // Why each sentence was thrown away, so the retry below can tell the
       // model what to avoid instead of re-rolling the same dice.
       let discarded: { name: string; reasons: string[] }[] = [];
@@ -2484,541 +2666,537 @@ ${hasMajorPeriod ? `• 📅 אירוע תקופתי (פסקה קצרה נוספ
         let blimaHighlightCount = 0;
         return list.map(forecast => {
           const player = players.find(p => p.name === forecast.name);
-        if (!player) return forecast;
-        
-        // Get actual year data
-        const thisYearGames = player.gameHistory.filter(g => parseGameDate(g.date).getFullYear() === currentYear);
-        const yearGames = thisYearGames.length;
-        const yearProfit = thisYearGames.reduce((sum, g) => sum + g.profit, 0);
-        
-        // Calculate period ranking (must match what we tell the AI in the stat card!)
-        const halfRankData = globalRankings?.currentHalf.rankings.find(r => r.name === player.name);
-        const rankTonight = halfRankData?.rank || (
-          [...players].sort((a, b) => {
-            const aProfit = getHalfGames(a, currentYear, currentHalf).reduce((s, g) => s + g.profit, 0);
-            const bProfit = getHalfGames(b, currentYear, currentHalf).reduce((s, g) => s + g.profit, 0);
-            return bProfit - aProfit;
-          }).findIndex(p => p.name === player.name) + 1
-        );
-        
-        // USE THE ACTUAL CURRENT STREAK (spans across years!)
-        const actualStreak = player.currentStreak;
-        
-        // Last game result
-        const lastGame = player.gameHistory[0];
-        const lastGameProfit = lastGame?.profit || 0;
-        const wonLastGame = lastGameProfit > 0;
-        const lostLastGame = lastGameProfit < 0;
-        
-        let correctedSentence = forecast.sentence || '';
-        let correctedHighlight = forecast.highlight || '';
-        let errorDetails: string[] = [];
-        
-        // ========== 1. FIX STREAK ERRORS ==========
-        const streakPatterns = [
-          /רצף\s*(?:של\s*)?(\d+)\s*נצחונות/g,
-          /(\d+)\s*נצחונות\s*רצופים/g,
-          /(\d+)\s*consecutive\s*wins/gi,
-          /רצף\s*(?:של\s*)?(\d+)\s*הפסדים/g,
-          /(\d+)\s*הפסדים\s*רצופים/g,
-          /(\d+)\s*wins?\s*in\s*a\s*row/gi,
-          /(\d+)\s*losses?\s*in\s*a\s*row/gi,
-        ];
-        
-        for (const pattern of streakPatterns) {
-          const matches = [...correctedSentence.matchAll(pattern)];
-          for (const match of matches) {
-            const claimedStreak = parseInt(match[1]);
-            const isWinPattern = match[0].includes('נצחונות') || match[0].toLowerCase().includes('wins');
-            const expectedStreak = isWinPattern ? Math.max(0, actualStreak) : Math.abs(Math.min(0, actualStreak));
-            
-            if (claimedStreak !== expectedStreak) {
-              errorDetails.push(`streak: claimed ${claimedStreak}, actual ${expectedStreak}`);
-              if (expectedStreak === 0) {
-                correctedSentence = correctedSentence.replace(match[0], '');
-              } else {
-                correctedSentence = correctedSentence.replace(match[0], match[0].replace(match[1], String(expectedStreak)));
+          if (!player) return forecast;
+
+          // Get actual year data
+          const thisYearGames = player.gameHistory.filter(g => parseGameDate(g.date).getFullYear() === currentYear);
+          const yearGames = thisYearGames.length;
+          const yearProfit = thisYearGames.reduce((sum, g) => sum + g.profit, 0);
+
+          // Calculate period ranking (must match what we tell the AI in the stat card!)
+          const halfRankData = globalRankings?.currentHalf.rankings.find(r => r.name === player.name);
+          const rankTonight = halfRankData?.rank || (
+            [...players].sort((a, b) => {
+              const aProfit = getHalfGames(a, currentYear, currentHalf).reduce((s, g) => s + g.profit, 0);
+              const bProfit = getHalfGames(b, currentYear, currentHalf).reduce((s, g) => s + g.profit, 0);
+              return bProfit - aProfit;
+            }).findIndex(p => p.name === player.name) + 1
+          );
+
+          // USE THE ACTUAL CURRENT STREAK (spans across years!)
+          const actualStreak = player.currentStreak;
+
+          // Last game result
+          const lastGame = player.gameHistory[0];
+          const lastGameProfit = lastGame?.profit || 0;
+          const wonLastGame = lastGameProfit > 0;
+          const lostLastGame = lastGameProfit < 0;
+
+          let correctedSentence = forecast.sentence || '';
+          let correctedHighlight = forecast.highlight || '';
+          let errorDetails: string[] = [];
+
+          // ========== 1. FIX STREAK ERRORS ==========
+          const streakPatterns = [
+            /רצף\s*(?:של\s*)?(\d+)\s*נצחונות/g,
+            /(\d+)\s*נצחונות\s*רצופים/g,
+            /(\d+)\s*consecutive\s*wins/gi,
+            /רצף\s*(?:של\s*)?(\d+)\s*הפסדים/g,
+            /(\d+)\s*הפסדים\s*רצופים/g,
+            /(\d+)\s*wins?\s*in\s*a\s*row/gi,
+            /(\d+)\s*losses?\s*in\s*a\s*row/gi,
+          ];
+
+          for (const pattern of streakPatterns) {
+            const matches = [...correctedSentence.matchAll(pattern)];
+            for (const match of matches) {
+              const claimedStreak = parseInt(match[1]);
+              const isWinPattern = match[0].includes('נצחונות') || match[0].toLowerCase().includes('wins');
+              const expectedStreak = isWinPattern ? Math.max(0, actualStreak) : Math.abs(Math.min(0, actualStreak));
+
+              if (claimedStreak !== expectedStreak) {
+                errorDetails.push(`streak: claimed ${claimedStreak}, actual ${expectedStreak}`);
+                if (expectedStreak === 0) {
+                  correctedSentence = correctedSentence.replace(match[0], '');
+                } else {
+                  correctedSentence = correctedSentence.replace(match[0], match[0].replace(match[1], String(expectedStreak)));
+                }
               }
             }
           }
-        }
-        
-        // ========== 2. FIX RANKING ERRORS ==========
-        // Check if sentence claims #1 table leader but player isn't #1 tonight.
-        // Avoid matching "מקום 13" (via (?![0-9])) or "מוביל ב-34 שקלים על יריבו".
-        const claimsTableFirst = /(?:מוביל|בראש)\s+את\s+ה?(?:טבלה|דירוג)|בראש\s+ה?(?:טבלה|דירוג)|מקום\s+ראשון|מקום\s+1(?![0-9])|#1(?![0-9])/.test(correctedSentence);
-        if (claimsTableFirst && rankTonight !== 1) {
-          errorDetails.push(`rank: claimed #1 but actually #${rankTonight}`);
 
-          correctedSentence = correctedSentence
-            .replace(/מוביל את הטבלה/g, `נמצא במקום ${rankTonight}`)
-            .replace(/בראש הטבלה/g, `במקום ${rankTonight}`)
-            .replace(/מקום ראשון/g, `מקום ${rankTonight}`)
-            .replace(/מקום 1(?![0-9])/g, `מקום ${rankTonight}`)
-            .replace(/#1(?![0-9])/g, `#${rankTonight}`);
-        }
-        
-        // Fix "king/ruler of rankings" for non-#1 players
-        if (rankTonight !== 1) {
-          if (/מלך\s*ה(דירוג|טבלה)/.test(correctedSentence) || /שולט\s*ב(דירוג|טבלה)/.test(correctedSentence)) {
-            errorDetails.push(`rank_title: "מלך/שולט" used for #${rankTonight}`);
+          // ========== 2. FIX RANKING ERRORS ==========
+          // Check if sentence claims #1 table leader but player isn't #1 tonight.
+          // Avoid matching "מקום 13" (via (?![0-9])) or "מוביל ב-34 שקלים על יריבו".
+          const claimsTableFirst = /(?:מוביל|בראש)\s+את\s+ה?(?:טבלה|דירוג)|בראש\s+ה?(?:טבלה|דירוג)|מקום\s+ראשון|מקום\s+1(?![0-9])|#1(?![0-9])/.test(correctedSentence);
+          if (claimsTableFirst && rankTonight !== 1) {
+            errorDetails.push(`rank: claimed #1 but actually #${rankTonight}`);
+
             correctedSentence = correctedSentence
-              .replace(/מלך\s*ה(דירוג|טבלה)/g, `מקום ${rankTonight} ב$1`)
-              .replace(/שולט\s*ב(דירוג|טבלה)/g, `במקום ${rankTonight} ב$1`);
+              .replace(/מוביל את הטבלה/g, `נמצא במקום ${rankTonight}`)
+              .replace(/בראש הטבלה/g, `במקום ${rankTonight}`)
+              .replace(/מקום ראשון/g, `מקום ${rankTonight}`)
+              .replace(/מקום 1(?![0-9])/g, `מקום ${rankTonight}`)
+              .replace(/#1(?![0-9])/g, `#${rankTonight}`);
           }
-        }
-        
-        // ========== 2b. FIX RANKING ERRORS IN HIGHLIGHT ==========
-        const claimsHighlightFirst = /(?:מוביל|בראש)\s+את\s+ה?(?:טבלה|דירוג)|בראש\s+ה?(?:טבלה|דירוג)|מקום\s+ראשון|מקום\s+1(?![0-9])|#1(?![0-9])/.test(correctedHighlight);
-        if (claimsHighlightFirst && rankTonight !== 1) {
-          errorDetails.push(`highlight rank: claimed #1 but actually #${rankTonight}`);
 
-          correctedHighlight = correctedHighlight
-            .replace(/מוביל את הטבלה/g, `מקום ${rankTonight} בטבלה`)
-            .replace(/בראש הטבלה/g, `במקום ${rankTonight}`)
-            .replace(/מקום ראשון/g, `מקום ${rankTonight}`)
-            .replace(/מקום 1(?![0-9])/g, `מקום ${rankTonight}`)
-            .replace(/#1(?![0-9])/g, `#${rankTonight}`);
-        }
-        
-        // Fix "king/ruler" in highlight for non-#1
-        if (rankTonight !== 1) {
-          if (/מלך\s*ה(דירוג|טבלה)/.test(correctedHighlight) || /שולט\s*ב(דירוג|טבלה)/.test(correctedHighlight)) {
-            errorDetails.push(`highlight rank_title: "מלך/שולט" used for #${rankTonight}`);
+          // Fix "king/ruler of rankings" for non-#1 players
+          if (rankTonight !== 1) {
+            if (/מלך\s*ה(דירוג|טבלה)/.test(correctedSentence) || /שולט\s*ב(דירוג|טבלה)/.test(correctedSentence)) {
+              errorDetails.push(`rank_title: "מלך/שולט" used for #${rankTonight}`);
+              correctedSentence = correctedSentence
+                .replace(/מלך\s*ה(דירוג|טבלה)/g, `מקום ${rankTonight} ב$1`)
+                .replace(/שולט\s*ב(דירוג|טבלה)/g, `במקום ${rankTonight} ב$1`);
+            }
+          }
+
+          // ========== 2b. FIX RANKING ERRORS IN HIGHLIGHT ==========
+          const claimsHighlightFirst = /(?:מוביל|בראש)\s+את\s+ה?(?:טבלה|דירוג)|בראש\s+ה?(?:טבלה|דירוג)|מקום\s+ראשון|מקום\s+1(?![0-9])|#1(?![0-9])/.test(correctedHighlight);
+          if (claimsHighlightFirst && rankTonight !== 1) {
+            errorDetails.push(`highlight rank: claimed #1 but actually #${rankTonight}`);
+
             correctedHighlight = correctedHighlight
-              .replace(/מלך\s*ה(דירוג|טבלה)/g, `מקום ${rankTonight} ב$1`)
-              .replace(/שולט\s*ב(דירוג|טבלה)/g, `במקום ${rankTonight} ב$1`);
+              .replace(/מוביל את הטבלה/g, `מקום ${rankTonight} בטבלה`)
+              .replace(/בראש הטבלה/g, `במקום ${rankTonight}`)
+              .replace(/מקום ראשון/g, `מקום ${rankTonight}`)
+              .replace(/מקום 1(?![0-9])/g, `מקום ${rankTonight}`)
+              .replace(/#1(?![0-9])/g, `#${rankTonight}`);
           }
-        }
-        
-        // ========== 3. FIX LAST GAME ERRORS ==========
-        // Contradictions about last game (scoped to the same clause as "במשחק האחרון/הקודם",
-        // not anywhere in the 55-word paragraph) → drop AI sentence.
-        const claimedLastGameLoss = /(?:הפסיד|הפסד(?:ו)?)\s+(?:קשה\s+|כואב\s+|צורב\s+)?במשחק(?:ו)?\s+ה?(?:אחרון|קודם|שעבר)|במשחק(?:ו)?\s+ה?(?:אחרון|קודם|שעבר)\s+[^.,;]{0,25}(?:הפסיד|ספג\s+הפסד)|לאחר\s+הפסד\s+(?:קשה\s+|כואב\s+)?במשחק(?:ו)?\s+ה?(?:אחרון|קודם|שעבר)/.test(correctedSentence);
-        const claimedLastGameWin = /(?:ניצח|נצח|ניצחון|נצחון)\s+(?:מרשים\s+|גדול\s+)?במשחק(?:ו)?\s+ה?(?:אחרון|קודם|שעבר)|במשחק(?:ו)?\s+ה?(?:אחרון|קודם|שעבר)\s+[^.,;]{0,25}(?:ניצח|נצח|רשם\s+ניצחון)|לאחר\s+(?:ניצחון|נצחון)\s+במשחק(?:ו)?\s+ה?(?:אחרון|קודם|שעבר)/.test(correctedSentence);
-        if (wonLastGame && claimedLastGameLoss) {
-          errorDetails.push('last_game: claimed loss but actually won');
-          correctedSentence = '';
-        }
-        if (lostLastGame && claimedLastGameWin) {
-          errorDetails.push('last_game: claimed win but actually lost');
-          correctedSentence = '';
-        }
-        
-        // ========== 4. FIX GAME COUNT ERRORS ==========
-        const gameCountPatterns = [
-          /(\d+)\s*משחקים?\s*(?:ב)?(?:ינואר|פברואר|מרץ|אפריל|מאי|יוני|יולי|אוגוסט|ספטמבר|אוקטובר|נובמבר|דצמבר)/g,
-          /(\d+)\s*משחקים?\s*(?:ב)?-?(?:2026|2025|השנה)/g,
-          /(\d+)\s*games?\s*(?:in\s*)?(?:January|February|this year|2026)/gi,
-        ];
-        
-        for (const pattern of gameCountPatterns) {
-          const matches = [...correctedSentence.matchAll(pattern)];
-          for (const match of matches) {
-            const claimedGames = parseInt(match[1]);
-            const isYearMention = match[0].includes('2026') || match[0].includes('2025') || match[0].includes('השנה');
-            
-            let actualGames = yearGames;
-            if (!isYearMention) {
-              const thisMonthGames = player.gameHistory.filter(g => {
-                const d = parseGameDate(g.date);
-                return d.getFullYear() === currentYear && d.getMonth() === currentMonth;
-              });
-              actualGames = thisMonthGames.length;
-            }
-            
-            if (claimedGames !== actualGames) {
-              errorDetails.push(`games: claimed ${claimedGames}, actual ${actualGames}`);
 
-              correctedSentence = correctedSentence.replace(match[0], match[0].replace(match[1], String(actualGames)));
+          // Fix "king/ruler" in highlight for non-#1
+          if (rankTonight !== 1) {
+            if (/מלך\s*ה(דירוג|טבלה)/.test(correctedHighlight) || /שולט\s*ב(דירוג|טבלה)/.test(correctedHighlight)) {
+              errorDetails.push(`highlight rank_title: "מלך/שולט" used for #${rankTonight}`);
+              correctedHighlight = correctedHighlight
+                .replace(/מלך\s*ה(דירוג|טבלה)/g, `מקום ${rankTonight} ב$1`)
+                .replace(/שולט\s*ב(דירוג|טבלה)/g, `במקום ${rankTonight} ב$1`);
             }
           }
-        }
-        
-        // ========== 5. FIX PROFIT DIRECTION ERRORS ==========
-        // If year profit is negative but sentence claims positive year
-        if (yearProfit < 0 && yearGames > 0) {
-          const positiveYearClaims = [
-            /שנה\s*(?:מצוינת|טובה|חיובית)/g,
-            /רווח\s*(?:השנה|ב-?2026)/g,
-            /\+.*₪\s*(?:השנה|ב-?2026)/g,
-          ];
-          for (const pattern of positiveYearClaims) {
-            if (pattern.test(correctedSentence)) {
-              errorDetails.push(`profit_direction: claimed positive year but year profit is ${yearProfit}`);
 
+          // ========== 3. FIX LAST GAME ERRORS ==========
+          // Contradictions about last game (scoped to the same clause as "במשחק האחרון/הקודם",
+          // not anywhere in the 55-word paragraph) → drop AI sentence.
+          const claimedLastGameLoss = /(?:הפסיד|הפסד(?:ו)?)\s+(?:קשה\s+|כואב\s+|צורב\s+)?במשחק(?:ו)?\s+ה?(?:אחרון|קודם|שעבר)|במשחק(?:ו)?\s+ה?(?:אחרון|קודם|שעבר)\s+[^.,;]{0,25}(?:הפסיד|ספג\s+הפסד)|לאחר\s+הפסד\s+(?:קשה\s+|כואב\s+)?במשחק(?:ו)?\s+ה?(?:אחרון|קודם|שעבר)/.test(correctedSentence);
+          const claimedLastGameWin = /(?:ניצח|נצח|ניצחון|נצחון)\s+(?:מרשים\s+|גדול\s+)?במשחק(?:ו)?\s+ה?(?:אחרון|קודם|שעבר)|במשחק(?:ו)?\s+ה?(?:אחרון|קודם|שעבר)\s+[^.,;]{0,25}(?:ניצח|נצח|רשם\s+ניצחון)|לאחר\s+(?:ניצחון|נצחון)\s+במשחק(?:ו)?\s+ה?(?:אחרון|קודם|שעבר)/.test(correctedSentence);
+          if (wonLastGame && claimedLastGameLoss) {
+            errorDetails.push('last_game: claimed loss but actually won');
+            correctedSentence = '';
+          }
+          if (lostLastGame && claimedLastGameWin) {
+            errorDetails.push('last_game: claimed win but actually lost');
+            correctedSentence = '';
+          }
+
+          // ========== 4. FIX GAME COUNT ERRORS ==========
+          const gameCountPatterns = [
+            /(\d+)\s*משחקים?\s*(?:ב)?(?:ינואר|פברואר|מרץ|אפריל|מאי|יוני|יולי|אוגוסט|ספטמבר|אוקטובר|נובמבר|דצמבר)/g,
+            /(\d+)\s*משחקים?\s*(?:ב)?-?(?:2026|2025|השנה)/g,
+            /(\d+)\s*games?\s*(?:in\s*)?(?:January|February|this year|2026)/gi,
+          ];
+
+          for (const pattern of gameCountPatterns) {
+            const matches = [...correctedSentence.matchAll(pattern)];
+            for (const match of matches) {
+              const claimedGames = parseInt(match[1]);
+              const isYearMention = match[0].includes('2026') || match[0].includes('2025') || match[0].includes('השנה');
+
+              let actualGames = yearGames;
+              if (!isYearMention) {
+                const thisMonthGames = player.gameHistory.filter(g => {
+                  const d = parseGameDate(g.date);
+                  return d.getFullYear() === currentYear && d.getMonth() === currentMonth;
+                });
+                actualGames = thisMonthGames.length;
+              }
+
+              if (claimedGames !== actualGames) {
+                errorDetails.push(`games: claimed ${claimedGames}, actual ${actualGames}`);
+
+                correctedSentence = correctedSentence.replace(match[0], match[0].replace(match[1], String(actualGames)));
+              }
             }
           }
-        }
-        
-        // ========== 6. CLEAN UP BROKEN TEXT + STRIP NEGATIVES ==========
-        correctedSentence = correctedSentence.replace(/\s+/g, ' ').trim();
-        correctedSentence = correctedSentence.replace(/,\s*,/g, ',');
-        correctedSentence = correctedSentence.replace(/\.\s*\./g, '.');
-        correctedSentence = correctedSentence.replace(/\s+([.,])/g, '$1');
-        
-        // Strip cumulative/total losses from sentence (game-last losses are OK)
-        correctedSentence = correctedSentence
-          .replace(/(?:כדי\s*)?(?:לא\s*לרדת|להימנע\s*מ[-−]?ירידה)\s*(?:מתחת\s*)?(?:[למב][-−]?\s*)?(?:(?:הפסד|מינוס)\s*(?:כולל|מצטבר|היסטורי)?\s*(?:של\s*)?)?[-−]?\s*\d+₪\s*(?:הפסד\s*)?(?:כולל|מצטבר)?/g, '')
-          .replace(/סה"כ\s*(הפסד\s*(של\s*)?)?[-−]?\s*\d+₪/g, '')
-          .replace(/(?:[למב][-−]?\s*)?(הפסד|מינוס)\s*(כולל|היסטורי|מצטבר)\s*(של\s*)?[-−]?\s*\d+₪/g, '')
-          .replace(/מ[-−]\s*\d+₪\s*הפסד\s*(כולל|היסטורי)/g, '')
-          .replace(/(?:[למב][-−]?\s*)?[-−]?\d{3,}₪\s*(הפסד\s*)?(כולל|מצטבר|היסטורי)/g, '');
-        
-        // Clean up orphaned fragments left by stripping:
-        // Single-letter prepositions (ל/מ/ב/ה/ו/כ/ש), connective words (של/את/על/עם/כי/אם/או/כש)
-        // and trailing conjunctions/incomplete phrases before sentence end
-        correctedSentence = correctedSentence
-          .replace(/\s+[למבהוכש][-−]?\s*\./g, '.')
-          .replace(/\s+[למבהוכש][-−]?\s*$/g, '')
-          .replace(/\s+(?:של|את|על|עם|כי|גם|אם|או|כש|אחרי|לפני|בשביל|כדי(?:\s*לא)?(?:\s*לרדת)?)\s*\./g, '.')
-          .replace(/\s+(?:של|את|על|עם|כי|גם|אם|או|כש|אחרי|לפני|בשביל|כדי(?:\s*לא)?(?:\s*לרדת)?)\s*$/g, '')
-          .replace(/,\s*\./g, '.').replace(/,\s*,/g, ',').replace(/\s+/g, ' ').replace(/\.\s*\./g, '.').trim();
-        
-        // ========== 6b. STRIP FORECAST NUMBER FROM SENTENCE ==========
-        // The AI often leaks the prediction number into the text despite instructions
-        const predictedProfit = forecast.expectedProfit;
-        const absProfit = Math.abs(predictedProfit);
-        if (absProfit > 0) {
-          const profitStr = String(absProfit);
-          const leakPatterns = [
-            new RegExp(`(רווח|הפסד|יעד|מכוון)\\s*(של|ל|ל-)?\\s*[-+]?${profitStr}`, 'g'),
-            new RegExp(`[-+]?₪?${profitStr}₪?\\s*(רווח|הפסד)`, 'g'),
-            new RegExp(`(לרווח|להפסד|מכוון ל|שואף ל)[-+\\s]*${profitStr}`, 'g'),
-            new RegExp(`עם\\s*[-+]?${profitStr}`, 'g'),
+
+          // ========== 5. FIX PROFIT DIRECTION ERRORS ==========
+          // If year profit is negative but sentence claims positive year
+          if (yearProfit < 0 && yearGames > 0) {
+            const positiveYearClaims = [
+              /שנה\s*(?:מצוינת|טובה|חיובית)/g,
+              /רווח\s*(?:השנה|ב-?2026)/g,
+              /\+.*₪\s*(?:השנה|ב-?2026)/g,
+            ];
+            for (const pattern of positiveYearClaims) {
+              if (pattern.test(correctedSentence)) {
+                errorDetails.push(`profit_direction: claimed positive year but year profit is ${yearProfit}`);
+
+              }
+            }
+          }
+
+          // ========== 6. CLEAN UP BROKEN TEXT + STRIP NEGATIVES ==========
+          correctedSentence = correctedSentence.replace(/\s+/g, ' ').trim();
+          correctedSentence = correctedSentence.replace(/,\s*,/g, ',');
+          correctedSentence = correctedSentence.replace(/\.\s*\./g, '.');
+          correctedSentence = correctedSentence.replace(/\s+([.,])/g, '$1');
+
+          // Strip cumulative/total losses from sentence (game-last losses are OK)
+          correctedSentence = correctedSentence
+            .replace(/(?:כדי\s*)?(?:לא\s*לרדת|להימנע\s*מ[-−]?ירידה)\s*(?:מתחת\s*)?(?:[למב][-−]?\s*)?(?:(?:הפסד|מינוס)\s*(?:כולל|מצטבר|היסטורי)?\s*(?:של\s*)?)?[-−]?\s*\d+₪\s*(?:הפסד\s*)?(?:כולל|מצטבר)?/g, '')
+            .replace(/סה"כ\s*(הפסד\s*(של\s*)?)?[-−]?\s*\d+₪/g, '')
+            .replace(/(?:[למב][-−]?\s*)?(הפסד|מינוס)\s*(כולל|היסטורי|מצטבר)\s*(של\s*)?[-−]?\s*\d+₪/g, '')
+            .replace(/מ[-−]\s*\d+₪\s*הפסד\s*(כולל|היסטורי)/g, '')
+            .replace(/(?:[למב][-−]?\s*)?[-−]?\d{3,}₪\s*(הפסד\s*)?(כולל|מצטבר|היסטורי)/g, '');
+
+          // Clean up orphaned fragments left by stripping:
+          // Single-letter prepositions (ל/מ/ב/ה/ו/כ/ש), connective words (של/את/על/עם/כי/אם/או/כש)
+          // and trailing conjunctions/incomplete phrases before sentence end
+          correctedSentence = correctedSentence
+            .replace(/\s+[למבהוכש][-−]?\s*\./g, '.')
+            .replace(/\s+[למבהוכש][-−]?\s*$/g, '')
+            .replace(/\s+(?:של|את|על|עם|כי|גם|אם|או|כש|אחרי|לפני|בשביל|כדי(?:\s*לא)?(?:\s*לרדת)?)\s*\./g, '.')
+            .replace(/\s+(?:של|את|על|עם|כי|גם|אם|או|כש|אחרי|לפני|בשביל|כדי(?:\s*לא)?(?:\s*לרדת)?)\s*$/g, '')
+            .replace(/,\s*\./g, '.').replace(/,\s*,/g, ',').replace(/\s+/g, ' ').replace(/\.\s*\./g, '.').trim();
+
+          // ========== 6b. STRIP FORECAST NUMBER FROM SENTENCE ==========
+          // The AI often leaks the prediction number into the text despite instructions
+          const predictedProfit = forecast.expectedProfit;
+          const absProfit = Math.abs(predictedProfit);
+          if (absProfit > 0) {
+            const profitStr = String(absProfit);
+            const leakPatterns = [
+              new RegExp(`(רווח|הפסד|יעד|מכוון)\\s*(של|ל|ל-)?\\s*[-+]?${profitStr}`, 'g'),
+              new RegExp(`[-+]?₪?${profitStr}₪?\\s*(רווח|הפסד)`, 'g'),
+              new RegExp(`(לרווח|להפסד|מכוון ל|שואף ל)[-+\\s]*${profitStr}`, 'g'),
+              new RegExp(`עם\\s*[-+]?${profitStr}`, 'g'),
+            ];
+            for (const pattern of leakPatterns) {
+              if (pattern.test(correctedSentence)) {
+                errorDetails.push(`number_leak: prediction ${predictedProfit} found in sentence`);
+                correctedSentence = correctedSentence.replace(pattern, '').trim();
+              }
+            }
+            correctedSentence = correctedSentence.replace(/\s+/g, ' ').replace(/,\s*,/g, ',').replace(/,\s*\./g, '.').replace(/\.\s*\./g, '.').trim();
+          }
+
+          // ========== 6c. REMOVE DUPLICATE PHRASES ==========
+          {
+            const sentenceWords = correctedSentence.split(/\s+/);
+            if (sentenceWords.length >= 8) {
+              for (let phraseLen = Math.min(8, Math.floor(sentenceWords.length / 2)); phraseLen >= 4; phraseLen--) {
+                let found = false;
+                for (let i = 0; i <= sentenceWords.length - phraseLen * 2; i++) {
+                  const phrase = sentenceWords.slice(i, i + phraseLen).join(' ');
+                  for (let j = i + phraseLen; j <= sentenceWords.length - phraseLen; j++) {
+                    const candidate = sentenceWords.slice(j, j + phraseLen).join(' ');
+                    if (phrase === candidate) {
+                      sentenceWords.splice(j, phraseLen);
+                      errorDetails.push(`duplicate_phrase: removed repeated "${phrase}"`);
+                      found = true;
+                      break;
+                    }
+                  }
+                  if (found) break;
+                }
+                if (found) {
+                  correctedSentence = sentenceWords.join(' ');
+                  correctedSentence = correctedSentence.replace(/\s+/g, ' ').replace(/,\s*,/g, ',').replace(/,\s*\./g, '.').trim();
+                  break;
+                }
+              }
+            }
+          }
+
+          // ========== 6d. STRIP META-COMMENTARY ABOUT PREDICTION ==========
+          const metaCommentaryPatterns = [
+            /(?:,\s*)?(?:ו?זה|ו?זאת|דבר ש|מה ש)?\s*(?:מסביר|מחזק|מנמק|מצדיק)\s*את\s*(?:התחזית|החיזוי|המספר|הצפי)[^.,!?]*/g,
+            /(?:,\s*)?(?:ומסביר|ומחזק|ומנמק|ומצדיק)\s*(?:מדוע|למה)\s*(?:התחזית|החיזוי|המודל)[^.,!?]*/g,
+            /(?:,\s*)?(?:ו?זה|ו?זאת)\s*(?:ההסבר|הנימוק|הסיבה)\s*ל(?:תחזית|חיזוי)[^.,!?]*/g,
           ];
-          for (const pattern of leakPatterns) {
+          for (const pattern of metaCommentaryPatterns) {
             if (pattern.test(correctedSentence)) {
-              errorDetails.push(`number_leak: prediction ${predictedProfit} found in sentence`);
+              errorDetails.push('meta_text: stripped meta-commentary about prediction');
               correctedSentence = correctedSentence.replace(pattern, '').trim();
             }
           }
-          correctedSentence = correctedSentence.replace(/\s+/g, ' ').replace(/,\s*,/g, ',').replace(/,\s*\./g, '.').replace(/\.\s*\./g, '.').trim();
-        }
-        
-        // ========== 6c. REMOVE DUPLICATE PHRASES ==========
-        {
-          const sentenceWords = correctedSentence.split(/\s+/);
-          if (sentenceWords.length >= 8) {
-            for (let phraseLen = Math.min(8, Math.floor(sentenceWords.length / 2)); phraseLen >= 4; phraseLen--) {
-              let found = false;
-              for (let i = 0; i <= sentenceWords.length - phraseLen * 2; i++) {
-                const phrase = sentenceWords.slice(i, i + phraseLen).join(' ');
-                for (let j = i + phraseLen; j <= sentenceWords.length - phraseLen; j++) {
-                  const candidate = sentenceWords.slice(j, j + phraseLen).join(' ');
-                  if (phrase === candidate) {
-                    sentenceWords.splice(j, phraseLen);
-                    errorDetails.push(`duplicate_phrase: removed repeated "${phrase}"`);
-                    found = true;
-                    break;
-                  }
-                }
-                if (found) break;
-              }
-              if (found) {
-                correctedSentence = sentenceWords.join(' ');
-                correctedSentence = correctedSentence.replace(/\s+/g, ' ').replace(/,\s*,/g, ',').replace(/,\s*\./g, '.').trim();
-                break;
-              }
-            }
-          }
-        }
-
-        // ========== 6d. STRIP META-COMMENTARY ABOUT PREDICTION ==========
-        const metaCommentaryPatterns = [
-          /(?:,\s*)?(?:ו?זה|ו?זאת|דבר ש|מה ש)?\s*(?:מסביר|מחזק|מנמק|מצדיק)\s*את\s*(?:התחזית|החיזוי|המספר|הצפי)[^.,!?]*/g,
-          /(?:,\s*)?(?:ומסביר|ומחזק|ומנמק|ומצדיק)\s*(?:מדוע|למה)\s*(?:התחזית|החיזוי|המודל)[^.,!?]*/g,
-          /(?:,\s*)?(?:ו?זה|ו?זאת)\s*(?:ההסבר|הנימוק|הסיבה)\s*ל(?:תחזית|חיזוי)[^.,!?]*/g,
-        ];
-        for (const pattern of metaCommentaryPatterns) {
-          if (pattern.test(correctedSentence)) {
-            errorDetails.push('meta_text: stripped meta-commentary about prediction');
-            correctedSentence = correctedSentence.replace(pattern, '').trim();
-          }
-        }
-        correctedSentence = correctedSentence
-          .replace(/,\s*\./g, '.')
-          .replace(/,\s*,/g, ',')
-          .replace(/\s+/g, ' ')
-          .replace(/\.\s*\./g, '.')
-          .replace(/\s+[למבהוכש][-−]?\s*\./g, '.')
-          .replace(/\s+[למבהוכש][-−]?\s*$/g, '')
-          .replace(/\s+(?:של|את|על|עם|כי|גם|אם|או|כש|אחרי|לפני|בשביל|כדי)\s*\./g, '.')
-          .replace(/\s+(?:של|את|על|עם|כי|גם|אם|או|כש|אחרי|לפני|בשביל|כדי)\s*$/g, '')
-          .trim();
-        
-        // ========== 7. TEXT-NUMBER CONSISTENCY CHECK ==========
-        // Detect optimistic / pessimistic tone vs locked prediction (Hebrew — expand beyond verbs)
-        const optimisticWords = [
-          'ינצח', 'יצליח', 'מסוכן', 'רכבת', 'מוביל', 'פורמה מטורפת', 'הולך לנצח', 'בדרך לפסגה', 'שולט', 'דומיננטי',
-          'הצלחה', 'גלים', 'רוכב', 'בפסגה', 'שורף', 'בוער', 'כובש', 'דומיננט', 'מלכות', 'מבריק', 'זינוק', 'עלייה חדה',
-          'יתרון', 'עליונות', 'הזדמנות', 'פריצה', 'לפרוץ', 'חיובי', 'ביטחון', 'ניצחון', 'מומנטום',
-        ];
-        const pessimisticWords = ['ספונסר', 'תורם', 'קשה', 'מאתגר', 'חלודה', 'נופל', 'סובל', 'בעיה', 'ייאוש', 'טובע'];
-        // One map, rather than a word list plus a parallel replace chain that
-        // could drift apart — a word could be detected and then left in the
-        // text, or softened without ever being flagged. Each entry is the
-        // wording to use when the locked prediction is positive vs negative.
-        const superlativeSofteners: Record<string, [string, string]> = {
-          'מטורף': ['ברור', 'לא פשוט'],
-          'מדהים': ['סביר', 'בולט'],
-          'אדיר': ['ניכר', 'בולט'],
-          'דמיוני': ['גבוה', 'חריג'],
-          'פנומנלי': ['סביר', 'בולט'],
-          // "היסטורי" deliberately absent: in this app it means "all-time"
-          // ("הממוצע ההיסטורי שלו"), not "historic". Softening it rewrote a
-          // correct period label into "הממוצע הברור".
-          'חסר תקדים': ['יוצא דופן', 'יוצא דופן'],
-          'מושלם': ['טוב', 'טוב'],
-          'אגדי': ['מעניין', 'מעניין'],
-        };
-        const hedgeWords = /אבל|עדיין|החיזוי|הערב|זהיר|לא פשוט|מאתגר|צריך|חייב להוכיח|אתגר/;
-        
-        // Only flag superlatives for truly tiny predictions (±20 or less)
-        if (Math.abs(predictedProfit) <= 20) {
-          for (const [word, [whenPositive, whenNegative]] of Object.entries(superlativeSofteners)) {
-            if (!correctedSentence.includes(word)) continue;
-            errorDetails.push(`intensity_mismatch: "${word}" used for tiny prediction ${predictedProfit}`);
-            // split/join rather than replaceAll — lib is ES2020.
-            correctedSentence = correctedSentence.split(word).join(predictedProfit > 0 ? whenPositive : whenNegative);
-          }
-        }
-        
-        const hasOptimistic = optimisticWords.some(w => correctedSentence.includes(w));
-        const hasPessimistic = pessimisticWords.some(w => correctedSentence.includes(w));
-        const hasHedge = hedgeWords.test(correctedSentence);
-        
-        // Negative prediction: block celebratory tone or claims of victory.
-        const claimsVictory = /(?:הולך לנצח|ינצח|בדרך לניצחון|ניצחון נוסף|עוד ניצחון|ערב ירוק|יעקוף את|ירוויח הערב|יחגוג הערב|ימשיך לנצח|ימשיך את הרצף|להשלים ניצחון|להבטיח ניצחון|בדרך לרצף|לשמור על המומנטום|בדרך לפסגה|בדרך לעוד ניצחון|ישלים ניצחון|יבטיח ניצחון|מומנטום אדיר|רצף היסטורי)/.test(correctedSentence);
-        if (predictedProfit < 0 && claimsVictory) {
-          errorDetails.push(`tone_mismatch: optimistic text (claims victory) but predicted ${predictedProfit} — replacing`);
-          correctedSentence = '';
-        } else if (predictedProfit < 0 && (hasOptimistic && !hasPessimistic) && !hasHedge) {
-          errorDetails.push(`tone_mismatch: optimistic text but predicted ${predictedProfit} — replacing`);
-          correctedSentence = '';
-        }
-
-        // Negative prediction: block turnaround / drought-breaking / comeback promises
-        if (predictedProfit < 0 && correctedSentence) {
-          const turnaroundMatches = /(?:ולנסות\s*)?(?:לנצל\s*הזדמנויות\s*(?:ל|של\s*)?)?(?:שבירת|לשבור)\s*את?\s*ה?בצורת|בנקודת\s*קצה\s*הדורשת\s*שינוי\s*כיוון\s*מיידי|נקודת\s*מפנה|הזדמנות\s*לקאמבק|שינוי\s*כיוון\s*מיידי|יציאה\s*לדרך\s*חדשה/.test(correctedSentence);
-          if (turnaroundMatches) {
-            errorDetails.push(`turnaround_on_negative: turnaround phrasing with negative prediction (${predictedProfit}) — repairing`);
-            correctedSentence = correctedSentence
-              .replace(/(?:ולנסות\s*)?לנצל\s*הזדמנויות\s*(?:ל|של\s*)?שבירת\s*ה?בצורת/g, 'ולנסות למזער נזקים כספיים נוספים')
-              .replace(/(?:לשבור|שבירת|לשבירת)\s*את?\s*ה?בצורת/g, 'למזער נזקים')
-              .replace(/בנקודת\s*קצה\s*הדורשת\s*שינוי\s*כיוון\s*מיידי/g, 'תחת לחץ שחיקה מתמשך')
-              .replace(/(?:שינוי|לשנות)\s*כיוון\s*מיידי/g, 'זהירות טקטית מרבית')
-              .replace(/נקודת\s*מפנה/g, 'מבחן הגנתי')
-              .replace(/הזדמנות\s*לקאמבק/g, 'מאבק שחיקה')
-              .replace(/יציאה\s*לדרך\s*חדשה/g, 'משמעת הגנתית')
-              .replace(/\s+/g, ' ').trim();
-          }
-        }
-
-        // Positive prediction: block defeatist tone or claims of loss.
-        const claimsDefeat = /(?:הולך להפסיד|יפסיד|עוד הפסד|ערב שחור|יקרוס|יתרסק|ספונסר הערב|יספוג הפסד|ימשיך להפסיד|בדרך להפסד|ימשיך את רצף ההפסדים)/.test(correctedSentence);
-        if (predictedProfit > 0 && claimsDefeat) {
-          errorDetails.push(`tone_mismatch: pessimistic text (claims defeat) but predicted \u200E+${predictedProfit} — replacing`);
-          correctedSentence = '';
-        } else if (predictedProfit > 0 && (hasPessimistic && !hasOptimistic) && !hasHedge) {
-          errorDetails.push(`tone_mismatch: pessimistic text but predicted \u200E+${predictedProfit} — replacing`);
-          correctedSentence = '';
-        }
-
-        // ========== 7b. HIGHLIGHT VS LOCKED PREDICTION ==========
-        const hl = correctedHighlight;
-        const successImageryInHighlight = [
-          'גלים', 'הצלחה', 'רוכב', 'בפסגה', 'לפסגה', 'שורף', 'בוער', 'דומיננט', 'מלכות', 'כובש', 'מוביל',
-          'מלך הערב', 'שולט', 'נושא גביע', 'בשיא הכושר', 'מומנטום', 'רוח גבית', 'לוהט', 'רצף היסטורי',
-          'בדרך לרצף', 'בדרך לניצחון', 'להשלים ניצחון', 'רצף נצחונות', 'מומנטום לוהט',
-          'נצחון', 'ניצחון', 'מנצח', 'מנצחת', 'לנצח', 'ערב ירוק', 'עקיפה', 'זינוק', 'חוגג', 'עלייה',
-          'ממשיך לנצח', 'רצף מנצח', 'דריסה', 'דורס'
-        ];
-        const doomImageryInHighlight = [
-          'ייאוש', 'אסון', 'טובע', 'טביעה', 'נכשל', 'כישלון', 'קריסה', 'חור שחור',
-          'הפסד', 'מפסיד', 'להפסיד', 'ספונסר', 'נפילה', 'נופל', 'שחור', 'התרסקות', 'מתרסק', 'בור',
-          'סכנת התדרדרות', 'ערב שחור'
-        ];
-
-        const stakeHighlight = (): string => {
-          const nbH = halfNeighbourhood(player.name);
-          if (predictedProfit < 0) {
-            if (actualStreak >= 2) return `רצף ${actualStreak} בסכנה`;
-            if (actualStreak <= -3) return `מאבק שחיקה ובלימה`;
-            if (nbH?.below && nbH.below.gap > 0 && nbH.below.gap <= 150) return `מגן על מקום ${rankTonight}`;
-            return `מבחן הגנתי בשולחן`;
-          } else {
-            if (actualStreak >= 2) return `רצף ${actualStreak} נמשך`;
-            if (nbH?.above && nbH.above.gap > 0 && nbH.above.gap <= 150 && tonightNamesSet.has(nbH.above.name)) {
-              return `במרחק ${nbH.above.gap} מ${nbH.above.name}`;
-            }
-            if (actualStreak <= -2) return `הזדמנות לשינוי מגמה`;
-            return `עמדת תקיפה בשולחן`;
-          }
-        };
-
-        const isBreakingLossesHighlight = /(?:שבירת|לשבור|עצירת|לעצור|סיום|קטיעת)\s+(?:רצף\s+)?ה?(?:הפסדים|בצורת|מגמה)/.test(hl);
-        if (predictedProfit < 0 && (successImageryInHighlight.some(m => hl.includes(m)) || /(?:בצורת|שבירת|קאמבק|מהפך|שינוי\s*כיוון)/.test(hl))) {
-          errorDetails.push(`highlight_sign: success or turnaround imagery with negative prediction (${predictedProfit})`);
-          correctedHighlight = stakeHighlight();
-        } else if (predictedProfit > 0 && !isBreakingLossesHighlight && doomImageryInHighlight.some(m => hl.includes(m))) {
-          errorDetails.push(`highlight_sign: doom imagery with positive prediction (+${predictedProfit})`);
-          correctedHighlight = stakeHighlight();
-        }
-        
-        // ========== 7c. SCOPE AND INTENSITY REPAIRS ==========
-        // The prompt asks for both of these and mostly gets them, but "mostly"
-        // is not good enough for the two claims players actually challenge. Fix
-        // them in place rather than discarding the sentence — the earlier
-        // blank-and-fall-back approach cost far more than it saved.
-        const allTimeBest = Math.round(player.bestWin);
-        const halfGamesForScope = getHalfGames(player, currentYear, currentHalf);
-        const periodBest = halfGamesForScope.length
-          ? Math.round(Math.max(...halfGamesForScope.map(g => g.profit)))
-          : null;
-
-        // A bare "שיא" reads as an all-time record. Only the half-year best is
-        // rewritten, and only when it differs from the all-time figure, so a
-        // genuine career record and unrelated numbers (rebuy counts) are left
-        // alone. This is the claim that misled a player into thinking a
-        // half-season best was his career high.
-        if (periodBest !== null && periodBest !== allTimeBest && periodBest > 0) {
-          // The number does not have to sit directly after the word. This only
-          // matched "שיא של 379" and sailed past "שיא אחרי ניצחון של 379",
-          // which is the same false claim with two words wedged in. Allow any
-          // short run that stays inside the sentence, matching how check.mjs
-          // defines the defect.
-          correctedSentence = correctedSentence.replace(
-            /שיא(?!\s*(?:חציוני|חצי))([^.!?]{0,40}?)(\d[\d,]*)/g,
-            (full: string, mid: string, num: string, offset: number) => {
-              if (Number(num.replace(/,/g, '')) !== periodBest) return full;
-              const around = correctedSentence.slice(Math.max(0, offset - 30), offset + full.length + 30);
-              if (/חציון|מחצית|חציוני|חצי.?שנת/.test(around)) return full;
-              errorDetails.push(`record_scope: bare "שיא…${num}" is the half-year best, not the all-time ${allTimeBest}`);
-              return `שיא חציוני${mid}${num}`;
-            }
-          );
-        }
-
-        // A run of three is ordinary here; calling it מרשים/מדהים inflates it.
-        // Drop the adjective and keep the fact.
-        if (Math.abs(actualStreak) <= 3) {
-          const before = correctedSentence;
           correctedSentence = correctedSentence
-            .replace(/(רצף)\s+(?:מרשים|מדהים|אדיר|מטורף|פנומנלי)/g, '$1')
-            .replace(/((?:נצחונות|ניצחונות|הפסדים)\s*)(?:מרשימים|מדהימים|אדירים|מטורפים|פנומנליים)/g, '$1');
-          if (correctedSentence !== before) {
-            errorDetails.push(`intensity: superlative on a streak of ${Math.abs(actualStreak)}`);
+            .replace(/,\s*\./g, '.')
+            .replace(/,\s*,/g, ',')
+            .replace(/\s+/g, ' ')
+            .replace(/\.\s*\./g, '.')
+            .replace(/\s+[למבהוכש][-−]?\s*\./g, '.')
+            .replace(/\s+[למבהוכש][-−]?\s*$/g, '')
+            .replace(/\s+(?:של|את|על|עם|כי|גם|אם|או|כש|אחרי|לפני|בשביל|כדי)\s*\./g, '.')
+            .replace(/\s+(?:של|את|על|עם|כי|גם|אם|או|כש|אחרי|לפני|בשביל|כדי)\s*$/g, '')
+            .trim();
+
+          // ========== 7. TEXT-NUMBER CONSISTENCY CHECK ==========
+          // Detect optimistic / pessimistic tone vs locked prediction (Hebrew — expand beyond verbs)
+          const optimisticWords = [
+            'ינצח', 'יצליח', 'מסוכן', 'רכבת', 'מוביל', 'פורמה מטורפת', 'הולך לנצח', 'בדרך לפסגה', 'שולט', 'דומיננטי',
+            'הצלחה', 'גלים', 'רוכב', 'בפסגה', 'שורף', 'בוער', 'כובש', 'דומיננט', 'מלכות', 'מבריק', 'זינוק', 'עלייה חדה',
+            'יתרון', 'עליונות', 'הזדמנות', 'פריצה', 'לפרוץ', 'חיובי', 'ביטחון', 'ניצחון', 'מומנטום',
+          ];
+          const pessimisticWords = ['ספונסר', 'תורם', 'קשה', 'מאתגר', 'חלודה', 'נופל', 'סובל', 'בעיה', 'ייאוש', 'טובע'];
+          // One map, rather than a word list plus a parallel replace chain that
+          // could drift apart — a word could be detected and then left in the
+          // text, or softened without ever being flagged. Each entry is the
+          // wording to use when the locked prediction is positive vs negative.
+          const superlativeSofteners: Record<string, [string, string]> = {
+            'מטורף': ['ברור', 'לא פשוט'],
+            'מדהים': ['סביר', 'בולט'],
+            'אדיר': ['ניכר', 'בולט'],
+            'דמיוני': ['גבוה', 'חריג'],
+            'פנומנלי': ['סביר', 'בולט'],
+            // "היסטורי" deliberately absent: in this app it means "all-time"
+            // ("הממוצע ההיסטורי שלו"), not "historic". Softening it rewrote a
+            // correct period label into "הממוצע הברור".
+            'חסר תקדים': ['יוצא דופן', 'יוצא דופן'],
+            'מושלם': ['טוב', 'טוב'],
+            'אגדי': ['מעניין', 'מעניין'],
+          };
+          const hedgeWords = /אבל|עדיין|החיזוי|הערב|זהיר|לא פשוט|מאתגר|צריך|חייב להוכיח|אתגר/;
+
+          // Only flag superlatives for truly tiny predictions (±20 or less)
+          if (Math.abs(predictedProfit) <= 20) {
+            for (const [word, [whenPositive, whenNegative]] of Object.entries(superlativeSofteners)) {
+              if (!correctedSentence.includes(word)) continue;
+              errorDetails.push(`intensity_mismatch: "${word}" used for tiny prediction ${predictedProfit}`);
+              // split/join rather than replaceAll — lib is ES2020.
+              correctedSentence = correctedSentence.split(word).join(predictedProfit > 0 ? whenPositive : whenNegative);
+            }
           }
-        }
 
-        // "השחקן היציב/התנודתי ביותר בשולחן" — a ranking of players by a trait
-        // we never compute or send, so it is always a guess, and it came out
-        // backwards (the player called most volatile was the second steadiest).
-        // Swap the invented title for the name; superlatives about a NUMBER on
-        // the card ("הרווח הגדול ביותר שלו") are untouched.
-        const detitled = correctedSentence.replace(
-          /ה?שחקן\s+ה[\u0590-\u05FF]+\s+ביותר(\s+ב[\u0590-\u05FF]+)?/g,
-          player.name
-        );
-        if (detitled !== correctedSentence) {
-          errorDetails.push('invented_superlative: ranked the player by a trait we never supply');
-          correctedSentence = detitled;
-        }
+          const hasOptimistic = optimisticWords.some(w => correctedSentence.includes(w));
+          const hasPessimistic = pessimisticWords.some(w => correctedSentence.includes(w));
+          const hasHedge = hedgeWords.test(correctedSentence);
 
-        // ========== FINAL CLEANUP ==========
-        correctedSentence = sanitizeHebrewGrammar(correctedSentence);
-        correctedHighlight = sanitizeHebrewGrammar(correctedHighlight);
+          // Negative prediction: block celebratory tone or claims of victory.
+          const claimsVictory = /(?:הולך לנצח|ינצח|בדרך לניצחון|ניצחון נוסף|עוד ניצחון|ערב ירוק|יעקוף את|ירוויח הערב|יחגוג הערב|ימשיך לנצח|ימשיך את הרצף|להשלים ניצחון|להבטיח ניצחון|בדרך לרצף|לשמור על המומנטום|בדרך לפסגה|בדרך לעוד ניצחון|ישלים ניצחון|יבטיח ניצחון|מומנטום אדיר|רצף היסטורי)/.test(correctedSentence);
+          if (predictedProfit < 0 && claimsVictory) {
+            errorDetails.push(`tone_mismatch: optimistic text (claims victory) but predicted ${predictedProfit} — replacing`);
+            correctedSentence = '';
+          } else if (predictedProfit < 0 && (hasOptimistic && !hasPessimistic) && !hasHedge) {
+            errorDetails.push(`tone_mismatch: optimistic text but predicted ${predictedProfit} — replacing`);
+            correctedSentence = '';
+          }
 
-        // Deduplicate repetitive negative buzzwords ("מבחן בלימה", "עמדת מגננה") across players
-        if (/מבחן בלימה/.test(correctedSentence)) {
-          if (blimaSentenceCount >= 1) {
-            const blimaAlts = ['מאבק שחיקה', 'קרב הגנתי', 'משמעת טקטית', 'אתגר התאוששות', 'צורך בייצוב השורות'];
-            const alt = blimaAlts[(blimaSentenceCount - 1) % blimaAlts.length];
+          // Negative prediction: block turnaround / drought-breaking / comeback promises
+          if (predictedProfit < 0 && correctedSentence) {
+            const turnaroundMatches = /(?:ולנסות\s*)?(?:לנצל\s*הזדמנויות\s*(?:ל|של\s*)?)?(?:שבירת|לשבור)\s*את?\s*ה?בצורת|בנקודת\s*קצה\s*הדורשת\s*שינוי\s*כיוון\s*מיידי|נקודת\s*מפנה|הזדמנות\s*לקאמבק|שינוי\s*כיוון\s*מיידי|יציאה\s*לדרך\s*חדשה/.test(correctedSentence);
+            if (turnaroundMatches) {
+              errorDetails.push(`turnaround_on_negative: turnaround phrasing with negative prediction (${predictedProfit}) — repairing`);
+              correctedSentence = correctedSentence
+                .replace(/(?:ולנסות\s*)?לנצל\s*הזדמנויות\s*(?:ל|של\s*)?שבירת\s*ה?בצורת/g, 'ולנסות למזער נזקים כספיים נוספים')
+                .replace(/(?:לשבור|שבירת|לשבירת)\s*את?\s*ה?בצורת/g, 'למזער נזקים')
+                .replace(/בנקודת\s*קצה\s*הדורשת\s*שינוי\s*כיוון\s*מיידי/g, 'תחת לחץ שחיקה מתמשך')
+                .replace(/(?:שינוי|לשנות)\s*כיוון\s*מיידי/g, 'זהירות טקטית מרבית')
+                .replace(/נקודת\s*מפנה/g, 'מבחן הגנתי')
+                .replace(/הזדמנות\s*לקאמבק/g, 'מאבק שחיקה')
+                .replace(/יציאה\s*לדרך\s*חדשה/g, 'משמעת הגנתית')
+                .replace(/\s+/g, ' ').trim();
+            }
+          }
+
+          // Positive prediction: block defeatist tone or claims of loss.
+          const claimsDefeat = /(?:הולך להפסיד|יפסיד|עוד הפסד|ערב שחור|יקרוס|יתרסק|ספונסר הערב|יספוג הפסד|ימשיך להפסיד|בדרך להפסד|ימשיך את רצף ההפסדים)/.test(correctedSentence);
+          if (predictedProfit > 0 && claimsDefeat) {
+            errorDetails.push(`tone_mismatch: pessimistic text (claims defeat) but predicted \u200E+${predictedProfit} — replacing`);
+            correctedSentence = '';
+          } else if (predictedProfit > 0 && (hasPessimistic && !hasOptimistic) && !hasHedge) {
+            errorDetails.push(`tone_mismatch: pessimistic text but predicted \u200E+${predictedProfit} — replacing`);
+            correctedSentence = '';
+          }
+
+          // ========== 7b. HIGHLIGHT VS LOCKED PREDICTION ==========
+          const hl = correctedHighlight;
+          const successImageryInHighlight = [
+            'גלים', 'הצלחה', 'רוכב', 'בפסגה', 'לפסגה', 'שורף', 'בוער', 'דומיננט', 'מלכות', 'כובש', 'מוביל',
+            'מלך הערב', 'שולט', 'נושא גביע', 'בשיא הכושר', 'מומנטום', 'רוח גבית', 'לוהט', 'רצף היסטורי',
+            'בדרך לרצף', 'בדרך לניצחון', 'להשלים ניצחון', 'רצף נצחונות', 'מומנטום לוהט',
+            'נצחון', 'ניצחון', 'מנצח', 'מנצחת', 'לנצח', 'ערב ירוק', 'עקיפה', 'זינוק', 'חוגג', 'עלייה',
+            'ממשיך לנצח', 'רצף מנצח', 'דריסה', 'דורס'
+          ];
+          const doomImageryInHighlight = [
+            'ייאוש', 'אסון', 'טובע', 'טביעה', 'נכשל', 'כישלון', 'קריסה', 'חור שחור',
+            'הפסד', 'מפסיד', 'להפסיד', 'ספונסר', 'נפילה', 'נופל', 'שחור', 'התרסקות', 'מתרסק', 'בור',
+            'סכנת התדרדרות', 'ערב שחור'
+          ];
+
+          const stakeHighlight = (): string => {
+            const nbH = halfNeighbourhood(player.name);
+            if (predictedProfit < 0) {
+              if (actualStreak >= 2) return `רצף ${actualStreak} בסכנה`;
+              if (actualStreak <= -3) return `מאבק שחיקה ובלימה`;
+              if (nbH?.below && nbH.below.gap > 0 && nbH.below.gap <= 150) return `מגן על מקום ${rankTonight}`;
+              return `מבחן הגנתי בשולחן`;
+            } else {
+              if (actualStreak >= 2) return `רצף ${actualStreak} נמשך`;
+              if (nbH?.above && nbH.above.gap > 0 && nbH.above.gap <= 150 && tonightNamesSet.has(nbH.above.name)) {
+                return `במרחק ${nbH.above.gap} מ${nbH.above.name}`;
+              }
+              if (actualStreak <= -2) return `הזדמנות לשינוי מגמה`;
+              return `עמדת תקיפה בשולחן`;
+            }
+          };
+
+          const isBreakingLossesHighlight = /(?:שבירת|לשבור|עצירת|לעצור|סיום|קטיעת)\s+(?:רצף\s+)?ה?(?:הפסדים|בצורת|מגמה)/.test(hl);
+          if (predictedProfit < 0 && (successImageryInHighlight.some(m => hl.includes(m)) || /(?:בצורת|שבירת|קאמבק|מהפך|שינוי\s*כיוון)/.test(hl))) {
+            errorDetails.push(`highlight_sign: success or turnaround imagery with negative prediction (${predictedProfit})`);
+            correctedHighlight = stakeHighlight();
+          } else if (predictedProfit > 0 && !isBreakingLossesHighlight && doomImageryInHighlight.some(m => hl.includes(m))) {
+            errorDetails.push(`highlight_sign: doom imagery with positive prediction (+${predictedProfit})`);
+            correctedHighlight = stakeHighlight();
+          }
+
+          // ========== 7c. SCOPE AND INTENSITY REPAIRS ==========
+          // The prompt asks for both of these and mostly gets them, but "mostly"
+          // is not good enough for the two claims players actually challenge. Fix
+          // them in place rather than discarding the sentence — the earlier
+          // blank-and-fall-back approach cost far more than it saved.
+          const allTimeBest = Math.round(player.bestWin);
+          const halfGamesForScope = getHalfGames(player, currentYear, currentHalf);
+          const periodBest = halfGamesForScope.length
+            ? Math.round(Math.max(...halfGamesForScope.map(g => g.profit)))
+            : null;
+
+          // A bare "שיא" reads as an all-time record. Only the half-year best is
+          // rewritten, and only when it differs from the all-time figure, so a
+          // genuine career record and unrelated numbers (rebuy counts) are left
+          // alone. This is the claim that misled a player into thinking a
+          // half-season best was his career high.
+          if (periodBest !== null && periodBest !== allTimeBest && periodBest > 0) {
+            // The number does not have to sit directly after the word. This only
+            // matched "שיא של 379" and sailed past "שיא אחרי ניצחון של 379",
+            // which is the same false claim with two words wedged in. Allow any
+            // short run that stays inside the sentence, matching how check.mjs
+            // defines the defect.
+            correctedSentence = correctedSentence.replace(
+              /שיא(?!\s*(?:חציוני|חצי))([^.!?]{0,40}?)(\d[\d,]*)/g,
+              (full: string, mid: string, num: string, offset: number) => {
+                if (Number(num.replace(/,/g, '')) !== periodBest) return full;
+                const around = correctedSentence.slice(Math.max(0, offset - 30), offset + full.length + 30);
+                if (/חציון|מחצית|חציוני|חצי.?שנת/.test(around)) return full;
+                errorDetails.push(`record_scope: bare "שיא…${num}" is the half-year best, not the all-time ${allTimeBest}`);
+                return `שיא חציוני${mid}${num}`;
+              }
+            );
+          }
+
+          // A run of three is ordinary here; calling it מרשים/מדהים inflates it.
+          // Drop the adjective and keep the fact.
+          if (Math.abs(actualStreak) <= 3) {
+            const before = correctedSentence;
             correctedSentence = correctedSentence
-              .replace(/במבחן בלימה(?:\s+(?:קשוח|מאתגר))?/g, `ב${alt}`)
-              .replace(/מבחן בלימה(?:\s+(?:קשוח|מאתגר))?/g, alt);
-            errorDetails.push(`dedup: replaced duplicate "מבחן בלימה" with "${alt}"`);
+              .replace(/(רצף)\s+(?:מרשים|מדהים|אדיר|מטורף|פנומנלי)/g, '$1')
+              .replace(/((?:נצחונות|ניצחונות|הפסדים)\s*)(?:מרשימים|מדהימים|אדירים|מטורפים|פנומנליים)/g, '$1');
+            if (correctedSentence !== before) {
+              errorDetails.push(`intensity: superlative on a streak of ${Math.abs(actualStreak)}`);
+            }
           }
-          blimaSentenceCount++;
-        }
-        if (/מבחן בלימה/.test(correctedHighlight)) {
-          if (blimaHighlightCount >= 1) {
-            const hAlts = ['מאבק שחיקה', 'קרב הגנתי', 'ייצוב השורות', 'משמעת הגנתית'];
-            const alt = hAlts[(blimaHighlightCount - 1) % hAlts.length];
-            correctedHighlight = correctedHighlight
-              .replace(/במבחן בלימה/g, `ב${alt}`)
-              .replace(/מבחן בלימה/g, alt);
-          }
-          blimaHighlightCount++;
-        }
 
-        // Remove any orphaned fragments at sentence end (prepositions, connectives)
-        correctedSentence = correctedSentence
-          .replace(/\s+[למבהוכש][-−]?\s*\./g, '.')
-          .replace(/\s+[למבהוכש][-−]?\s*$/g, '')
-          .replace(/\s+(?:של|את|על|עם|כי|גם|אם|או|כש|אחרי|לפני|בשביל|כדי)\s*\./g, '.')
-          .replace(/\s+(?:של|את|על|עם|כי|גם|אם|או|כש|אחרי|לפני|בשביל|כדי)\s*$/g, '')
-          .replace(/,\s*\./g, '.').replace(/,\s*,/g, ',').replace(/\s+/g, ' ').replace(/\.\s*\./g, '.')
-          // Dropping a word mid-sentence (a superlative, an orphan) strands the
-          // space that preceded it against the punctuation.
-          .replace(/\s+([.,])/g, '$1').trim();
-        
-        // ========== 8. VALIDATE AI SENTENCE (fallback if empty/short) ==========
-        if (!correctedSentence || correctedSentence.length < 10 || correctedSentence === 'X') {
-          // Generate direction-appropriate fallback
-          // allTimeAvg goes negative, and a hard-coded "+" in front of it shipped
-          // "ממוצע ‎+-4" to players. It is an all-time figure, so it also has to
-          // say so under the period rule.
-          // This path ships to a real player sitting next to eight rich AI
-          // sentences, so it has to carry a fact that matters tonight rather
-          // than a career total. It used to open with games-played and win%,
-          // which is exactly the filler the prompt now works to avoid — and it
-          // landed on the group leader on 10/09.
-          const nbFallback = halfNeighbourhood(player.name);
-          if (predictedProfit > 0) {
-            if (nbFallback?.above && nbFallback.above.gap > 0) {
-              correctedSentence = `הפער של ${nbFallback.above.gap} שקלים מ${nbFallback.above.name} בטבלת ${currentPeriodLabel} מעניק לו מטרה ברורה ודחיפה חזקה לעקיפה בצמרת. עם נתוני פתיחה יציבים ומשמעת בשולחן, הוא מגיע בעמדת זינוק מעולה לבסס עליונות.`;
-            } else if (nbFallback?.below && nbFallback.below.gap > 0) {
-              correctedSentence = `יתרון של ${nbFallback.below.gap} שקלים מעל ${nbFallback.below.name} בטבלת ${currentPeriodLabel} מעניק לו עמדת שליטה וביטחון להמשיך להוביל. עם שליטה בקצב ומשחק מחושב, יש לו הזדמנות מצוינת להגדיל את הפער.`;
-            } else if (actualStreak >= 2) {
-              correctedSentence = `מומנטום חזק של ${actualStreak} נצחונות ברצף מספק לו רוח גבית ועליונות פסיכולוגית מול השולחן. הכושר החיובי מאפשר לו להכתיב את מהלכי המשחק ולהמשיך בקו הדומיננטי.`;
-            } else if (lastGameProfit > 0) {
-              correctedSentence = `ניצחון של \u200E+${Math.round(lastGameProfit)} שקלים במשחק הקודם מייצר תנופה חיובית ומציב אותו בעמדת זינוק מעולה. הנתונים מראים יציבות וחדות שיכולות להכריע קופות משמעותיות הערב.`;
-            } else {
-              correctedSentence = `יציבות מתמשכת ונתוני פתיחה טובים מעניקים לו יתרון טקטי בעל פוטנציאל להכריע קופות חשובות. מדובר בהזדמנות טובה לתרגם את הניסיון לעמדת כוח בשולחן.`;
-            }
-          } else {
-            if (nbFallback?.below && nbFallback.below.gap > 0) {
-              correctedSentence = `יתרון שביר של ${nbFallback.below.gap} שקלים בלבד מעל ${nbFallback.below.name} בטבלת ${currentPeriodLabel} מציב אותו תחת לחץ הגנתי מול שולחן רודף. שורת מצ'אפים קשוחים תחייב אותו למשמעת טקטית גבוהה כדי למנוע הידרדרות.`;
-            } else if (nbFallback?.above && nbFallback.above.gap > 0) {
-              correctedSentence = `מרחק של ${nbFallback.above.gap} שקלים מ${nbFallback.above.name} בטבלת ${currentPeriodLabel} מחייב אותו לתמרן בזהירות מול תחרות עיקשת. מול יריבים אגרסיביים בשולחן, הוא יידרש למשחק שקול ומבוקר כדי לצלוח את המפגש.`;
-            } else if (actualStreak >= 2) {
-              correctedSentence = `רצף של ${actualStreak} נצחונות ניצב בסכנה חמורה מול הרכב לוחמני שמחפש לעצור את המומנטום שלו. השולחן ידרוש ממנו זהירות מרבית וקריאת מצבים מדויקת כדי לשרוד את הלחץ.`;
-            } else if (actualStreak <= -2) {
-              correctedSentence = `רצף של ${Math.abs(actualStreak)} הפסדים מכביד על מעמדו וצפוי להמשיך להכביד עליו גם הערב. מול שולחן קשוח, עיקר המאבק שלו יהיה בלימת הידרדרות נוספת ומזעור נזקים.`;
-            } else if (lastGameProfit < 0) {
-              correctedSentence = `הפסד של ${Math.abs(Math.round(lastGameProfit))} שקלים במשחק הקודם יחייב אותו למשחק זהיר במיוחד כדי למנוע הידרדרות נוספת. תנאי השולחן התחרותיים הערב מעמידים בפניו אתגר הגנתי לא פשוט.`;
-            } else {
-              correctedSentence = `תנאי שולחן תחרותיים ומאבק צמוד מול יריבים אגרסיביים דורשים ממנו ריכוז שיא וערנות מוגברת. מול לחץ מתמיד בשולחן, עליו לפעול בזהירות כדי לעבור את הערב בשלום.`;
-            }
+          // "השחקן היציב/התנודתי ביותר בשולחן" — a ranking of players by a trait
+          // we never compute or send, so it is always a guess, and it came out
+          // backwards (the player called most volatile was the second steadiest).
+          // Swap the invented title for the name; superlatives about a NUMBER on
+          // the card ("הרווח הגדול ביותר שלו") are untouched.
+          const detitled = correctedSentence.replace(
+            /ה?שחקן\s+ה[\u0590-\u05FF]+\s+ביותר(\s+ב[\u0590-\u05FF]+)?/g,
+            player.name
+          );
+          if (detitled !== correctedSentence) {
+            errorDetails.push('invented_superlative: ranked the player by a trait we never supply');
+            correctedSentence = detitled;
           }
-          // errorDetails was collected at a dozen sites and never read, so a
-          // discarded sentence looked identical to one the model never sent.
-          discarded.push({ name: player.name, reasons: errorDetails.slice() });
-          console.log(`⚠️ ${player.name}: Used direction-appropriate fallback sentence — ${errorDetails.length ? errorDetails.join('; ') : 'model returned nothing usable'}`);
-        } else {
-          console.log(`✅ ${player.name}: AI sentence: "${correctedSentence}"${errorDetails.length ? `  [repaired: ${errorDetails.join('; ')}]` : ''}`);
-        }
-        
-        return {
-          ...forecast,
-          sentence: correctedSentence,
-          highlight: correctedHighlight
-        };
-      });
-    };
-      
+
+          // ========== FINAL CLEANUP ==========
+          correctedSentence = sanitizeHebrewGrammar(correctedSentence);
+          correctedHighlight = sanitizeHebrewGrammar(correctedHighlight);
+
+          // Deduplicate repetitive negative buzzwords ("מבחן בלימה", "עמדת מגננה") across players
+          if (/מבחן בלימה/.test(correctedSentence)) {
+            if (blimaSentenceCount >= 1) {
+              const blimaAlts = ['מאבק שחיקה', 'קרב הגנתי', 'משמעת טקטית', 'אתגר התאוששות', 'צורך בייצוב השורות'];
+              const alt = blimaAlts[(blimaSentenceCount - 1) % blimaAlts.length];
+              correctedSentence = correctedSentence
+                .replace(/במבחן בלימה(?:\s+(?:קשוח|מאתגר))?/g, `ב${alt}`)
+                .replace(/מבחן בלימה(?:\s+(?:קשוח|מאתגר))?/g, alt);
+              errorDetails.push(`dedup: replaced duplicate "מבחן בלימה" with "${alt}"`);
+            }
+            blimaSentenceCount++;
+          }
+          if (/מבחן בלימה/.test(correctedHighlight)) {
+            if (blimaHighlightCount >= 1) {
+              const hAlts = ['מאבק שחיקה', 'קרב הגנתי', 'ייצוב השורות', 'משמעת הגנתית'];
+              const alt = hAlts[(blimaHighlightCount - 1) % hAlts.length];
+              correctedHighlight = correctedHighlight
+                .replace(/במבחן בלימה/g, `ב${alt}`)
+                .replace(/מבחן בלימה/g, alt);
+            }
+            blimaHighlightCount++;
+          }
+
+          // Remove any orphaned fragments at sentence end (prepositions, connectives)
+          correctedSentence = correctedSentence
+            .replace(/\s+[למבהוכש][-−]?\s*\./g, '.')
+            .replace(/\s+[למבהוכש][-−]?\s*$/g, '')
+            .replace(/\s+(?:של|את|על|עם|כי|גם|אם|או|כש|אחרי|לפני|בשביל|כדי)\s*\./g, '.')
+            .replace(/\s+(?:של|את|על|עם|כי|גם|אם|או|כש|אחרי|לפני|בשביל|כדי)\s*$/g, '')
+            .replace(/,\s*\./g, '.').replace(/,\s*,/g, ',').replace(/\s+/g, ' ').replace(/\.\s*\./g, '.')
+            // Dropping a word mid-sentence (a superlative, an orphan) strands the
+            // space that preceded it against the punctuation.
+            .replace(/\s+([.,])/g, '$1').trim();
+
+          // ========== 8. VALIDATE AI SENTENCE (fallback if empty/short) ==========
+          if (!correctedSentence || correctedSentence.length < 10 || correctedSentence === 'X') {
+            // Generate direction-appropriate fallback
+            // allTimeAvg goes negative, and a hard-coded "+" in front of it shipped
+            // "ממוצע ‎+-4" to players. It is an all-time figure, so it also has to
+            // say so under the period rule.
+            // This path ships to a real player sitting next to eight rich AI
+            // sentences, so it has to carry a fact that matters tonight rather
+            // than a career total. It used to open with games-played and win%,
+            // which is exactly the filler the prompt now works to avoid — and it
+            // landed on the group leader on 10/09.
+            const nbFallback = halfNeighbourhood(player.name);
+            if (predictedProfit > 0) {
+              if (actualStreak >= 2) {
+                correctedSentence = `מומנטום חזק של ${actualStreak} נצחונות ברצף מספק לו רוח גבית ועליונות פסיכולוגית מול השולחן. הכושר החיובי מאפשר לו להכתיב את מהלכי המשחק ולהמשיך בקו הדומיננטי.`;
+              } else if (lastGameProfit > 0) {
+                correctedSentence = `ניצחון של \u200E+${Math.round(lastGameProfit)} שקלים במשחק הקודם מייצר תנופה חיובית ומציב אותו בעמדת זינוק מעולה. הנתונים מראים יציבות וחדות שיכולות להכריע קופות משמעותיות הפעם.`;
+              } else if (nbFallback?.above && nbFallback.above.gap > 0 && nbFallback.above.gap <= 80) {
+                correctedSentence = `הפער של ${nbFallback.above.gap} שקלים מ${nbFallback.above.name} בטבלת ${currentPeriodLabel} מעניק לו מטרה ברורה ודחיפה חזקה לעקיפה בצמרת. עם נתוני פתיחה יציבים ומשמעת בשולחן, הוא מגיע בעמדת זינוק מעולה לבסס עליונות.`;
+              } else {
+                correctedSentence = `יציבות מתמשכת ונתוני פתיחה טובים מעניקים לו יתרון טקטי בעל פוטנציאל להכריע קופות חשובות. מדובר בהזדמנות טובה לתרגם את הניסיון לעמדת כוח בשולחן.`;
+              }
+            } else {
+              if (actualStreak >= 2) {
+                correctedSentence = `רצף של ${actualStreak} נצחונות ניצב בסכנה חמורה מול הרכב לוחמני שמחפש לעצור את המומנטום שלו. השולחן ידרוש ממנו זהירות מרבית וקריאת מצבים מדויקת כדי לשרוד את הלחץ.`;
+              } else if (actualStreak <= -2) {
+                correctedSentence = `רצף של ${Math.abs(actualStreak)} הפסדים מכביד על מעמדו וצפוי להמשיך להכביד עליו גם הפעם. מול שולחן קשוח, עיקר המאבק שלו יהיה בלימת הידרדרות נוספת ומזעור נזקים.`;
+              } else if (lastGameProfit < 0) {
+                correctedSentence = `הפסד של ${Math.abs(Math.round(lastGameProfit))} שקלים במשחק הקודם יחייב אותו למשחק זהיר במיוחד כדי למנוע הידרדרות נוספת. תנאי השולחן התחרותיים מעמידים בפניו אתגר הגנתי לא פשוט.`;
+              } else if (nbFallback?.below && nbFallback.below.gap > 0 && nbFallback.below.gap <= 80) {
+                correctedSentence = `יתרון שביר של ${nbFallback.below.gap} שקלים בלבד מעל ${nbFallback.below.name} בטבלת ${currentPeriodLabel} מציב אותו תחת לחץ הגנתי מול שולחן רודף. שורת מצ'אפים קשוחים תחייב אותו למשמעת טקטית גבוהה כדי למנוע הידרדרות.`;
+              } else {
+                correctedSentence = `תנאי שולחן תחרותיים ומאבק צמוד מול יריבים אגרסיביים דורשים ממנו ריכוז שיא וערנות מוגברת. מול לחץ מתמיד בשולחן, עליו לפעול בזהירות כדי לעבור את המפגש בשלום.`;
+              }
+            }
+            // errorDetails was collected at a dozen sites and never read, so a
+            // discarded sentence looked identical to one the model never sent.
+            discarded.push({ name: player.name, reasons: errorDetails.slice() });
+            console.log(`⚠️ ${player.name}: Used direction-appropriate fallback sentence — ${errorDetails.length ? errorDetails.join('; ') : 'model returned nothing usable'}`);
+          } else {
+            console.log(`✅ ${player.name}: AI sentence: "${correctedSentence}"${errorDetails.length ? `  [repaired: ${errorDetails.join('; ')}]` : ''}`);
+          }
+
+          return {
+            ...forecast,
+            sentence: correctedSentence,
+            highlight: correctedHighlight
+          };
+        });
+      };
+
       forecasts = factCheckPass(forecasts);
 
       // The existing retry above only covers players the MODEL skipped, and it
@@ -3058,7 +3236,7 @@ ${hasMajorPeriod ? `• 📅 אירוע תקופתי (פסקה קצרה נוספ
 
       console.log('✅ Fact-checking complete');
       // ========== END FACT-CHECKING ==========
-      
+
       // Validate and ensure zero-sum
       let total = forecasts.reduce((sum, f) => sum + f.expectedProfit, 0);
       if (total !== 0 && forecasts.length > 0) {
@@ -3088,7 +3266,7 @@ ${hasMajorPeriod ? `• 📅 אירוע תקופתי (פסקה קצרה נוספ
       continue; // Try next model
     }
   }
-  
+
   // All models failed
   console.error('❌ All AI models failed', { lastForecastStatus, lastForecastError });
   // A clear key/auth error hits every model identically — surface the real
@@ -3115,15 +3293,15 @@ ${hasMajorPeriod ? `• 📅 אירוע תקופתי (פסקה קצרה נוספ
  */
 const listAvailableModels = async (apiKey: string): Promise<string[]> => {
   const models: string[] = [];
-  
+
   for (const version of ['v1beta', 'v1']) {
     try {
       console.log(`📋 Listing models with ${version}...`);
-      
+
       const response = await proxyGeminiModels(apiKey, version);
       if (response.ok) {
         const data = await response.json();
-        const foundModels = data.models?.map((m: {name: string}) => `${version}: ${m.name}`) || [];
+        const foundModels = data.models?.map((m: { name: string }) => `${version}: ${m.name}`) || [];
         console.log(`Found ${foundModels.length} models with ${version}:`, foundModels);
         models.push(...foundModels);
       } else {
@@ -3134,7 +3312,7 @@ const listAvailableModels = async (apiKey: string): Promise<string[]> => {
       console.log(`${version} list error:`, e);
     }
   }
-  
+
   return models;
 };
 
@@ -3149,11 +3327,11 @@ export const testGeminiApiKey = async (apiKey: string): Promise<boolean> => {
   console.log('Key prefix:', apiKey.substring(0, 10) + '...');
   console.log('Format check:', apiKey.startsWith('AIza') ? '✅ Correct (AIza...)' : '⚠️ Unusual format!');
   console.log('');
-  
+
   // First, list available models
   console.log('📋 STEP 1: Listing available models...');
   const availableModels = await listAvailableModels(apiKey);
-  
+
   if (availableModels.length > 0) {
     console.log(`✅ Found ${availableModels.length} models! Key is valid.`);
     console.log('');
@@ -3173,13 +3351,13 @@ export const testGeminiApiKey = async (apiKey: string): Promise<boolean> => {
     console.log('   → Select "Create API key in new project"');
     console.log('');
   }
-  
+
   console.log('🧪 STEP 2: Testing generateContent with each model...');
-  
+
   // Try all configs
   for (const config of API_CONFIGS) {
     console.log(`\n🧪 Trying ${config.version} / ${config.model}...`);
-    
+
     try {
       const response = await proxyGeminiGenerate(config.version, config.model, apiKey, {
         contents: [{ parts: [{ text: 'Say: OK' }] }],
@@ -3190,29 +3368,29 @@ export const testGeminiApiKey = async (apiKey: string): Promise<boolean> => {
         console.log(`✅ SUCCESS! ${config.version}/${config.model} works!`);
         return true;
       }
-      
+
       const errorData = await response.json().catch(() => ({}));
       const errorMsg = errorData?.error?.message || `Status ${response.status}`;
-      
+
       if (response.status === 429) {
         console.log(`⚠️ ${config.version}/${config.model}: Rate limited but KEY IS VALID!`);
         return true;
       }
-      
+
       console.log(`❌ ${config.version}/${config.model}: ${errorMsg}`);
-      
+
     } catch (error) {
       console.log(`❌ ${config.version}/${config.model} error:`, error);
     }
   }
-  
+
   console.error('\n❌ All configurations failed.');
   console.log('\n💡 TROUBLESHOOTING:');
   console.log('1. Go to: https://aistudio.google.com/app/apikey');
   console.log('2. Delete existing API key');
   console.log('3. Click "Create API key" → "Create API key in new project"');
   console.log('4. Copy the new key and try again');
-  
+
   return false;
 };
 
@@ -3286,12 +3464,12 @@ export const generateForecastComparison = async (
     const actualProfit = actual?.profit || 0;
     const gap = Math.abs(actualProfit - f.expectedProfit);
     const directionCorrect = (f.expectedProfit >= 0 && actualProfit >= 0) || (f.expectedProfit < 0 && actualProfit < 0);
-    
+
     let accuracyLevel: 'accurate' | 'close' | 'missed';
     if (gap <= 30) accuracyLevel = 'accurate';
     else if (gap <= 60) accuracyLevel = 'close';
     else accuracyLevel = 'missed';
-    
+
     return { name: f.playerName, forecast: f.expectedProfit, actual: actualProfit, gap, accuracyLevel, directionCorrect };
   });
 
@@ -3300,17 +3478,17 @@ export const generateForecastComparison = async (
   const missed = comparisons.filter(c => c.accuracyLevel === 'missed').length;
   const total = comparisons.length;
   const directionHits = comparisons.filter(c => c.directionCorrect).length;
-  
+
   const score = (accurate * 2 + close * 1);
   const maxScore = total * 2;
   const scorePercent = Math.round((score / maxScore) * 100);
-  
+
   let rating: string;
   if (scorePercent >= 80) rating = 'מעולה';
   else if (scorePercent >= 60) rating = 'טוב';
   else if (scorePercent >= 40) rating = 'סביר';
   else rating = 'חלש';
-  
+
   const sortedByGap = [...comparisons].sort((a, b) => a.gap - b.gap);
   const bestPrediction = sortedByGap[0];
   const worstPrediction = sortedByGap[sortedByGap.length - 1];
@@ -3592,10 +3770,11 @@ export const generateGameNightSummary = async (
     ? `\n\n🗓️ אירוע תקופתי (חובה — הוסף פסקאות ייעודיות!):\n${periodEndingLines.join('\n')}`
     : '';
 
-  const prompt = `כתוב סיכום ערב פוקר שבועי בין חברים. הסיכום ישותף בקבוצת הוואטסאפ שלהם.
-כל הסכומים בשקלים — זה כסף אמיתי. כשאתה מזכיר סכומים, כתוב "שקל" או "שקלים".
+  const wordTarget = tonight.length >= 7 ? '170–220' : '140–190';
+  const prompt = `כתוב סיכום ערב פוקר שבועי בין חברים לשיתוף בקבוצת הוואטסאפ.
+כל הסכומים בשקלים — כסף אמיתי (ציין "שקל/שקלים" ליד סכומים).
 
-🎨 סגנון הכתיבה הערב: ${style.name}
+🎨 סגנון הערב: ${style.name}
 ${style.desc}
 
 📊 נתוני הערב (משחק #${gameNumberInPeriod} ב${periodLabel}):
@@ -3606,48 +3785,18 @@ ${tonightLines}
 
 טבלת ${periodLabel} (מעודכנת כולל הערב):
 ${standingsLines}${contextBlock}${periodEndingBlock}${buildTraitBlock(tonight.map(p => p.name))}
-✍️ איך כותבים את זה:
 
-הפתיחה קובעת אם ממשיכים לקרוא. פתח בתצפית על משהו שקרה הערב — דפוס שחוזר, תוצאה שסותרת את הצפוי, מישהו שהערב שינה לו את המיקום. אל תפתח בהכרזה כללית ("ערב של דרמות", "איזה ערב פנומנלי") — זה נכון על כל ערב ולכן לא אומר כלום.
+✍️ מבנה, זרימה ותוכן:
+• פתיחה חדה: התחל מתצפית ספציפית על מה שקרה הערב (דפוס מפתיע, תוצאה שהפכה צפי, שינוי בטבלה) — לא בהכרזה כללית.
+• תעדוף עלילתי: (1) שינויים בטבלה, שיאים שנשברו והושוו (אך ורק מה שמופיע תחת "🏆 שיאים שנשברו הערב"), (2) אבני דרך עגולות בקריירה (100/150/200...), (3) רצפים בולטים, קאמבקים והפתעות, (4) תוצאות הערב.
+• נוכחות מלאה: שלב את כל ${tonight.length} השחקנים בשמם המלא (${tonight.map(p => p.name).join(', ')}) בצורה טבעית וזורמת בתוך הסיפור (לא כרשימת מכולת יבשה). שחקן מארח${payload.location ? ` (אצל ${payload.location})` : ''} מנותח כשחקן פוקר מלא לפי תוצאתו.
+• אם מופיע "🎯 מבחן התחזית מול המציאות" — שלב משפט שנון אחד על פגיעה או פספוס של התחזית.
+• אורך ומבנה: 3 פסקאות (שורה ריקה ביניהן), ${wordTarget} מילים סה״כ${periodEndingLines.length > 0 ? ' (בנוסף לפסקאות התקופתיות)' : ''}, עם משפט סיום חד שנשען על אירוע מהערב.
 
-סדר החשיבות — מה נכנס קודם:
-1. מה ששינה את הטבלה: עקיפות, חציית רף, כניסה או יציאה מהצמרת, שיא שנשבר או הושווה
-2. אבן דרך בקריירה — משחק מספר עגול (100, 150, 200, 250 וכן הלאה). זה קורה לשחקן פעם ב-50 משחקים, וזה הערב שבו מציינים את זה
-3. מה שחריג ביחס להיסטוריה של השחקן: רצף פעיל מרשים (תוך השוואה לשיא האמיתי), קאמבק מבור, הפסד נדיר למי שכמעט תמיד מרוויח
-4. תוצאות הערב עצמן
-נתון שמופיע ב"שיאים", ב"שינויים בטבלה", ב"אבן דרך בקריירה" או ב"רצפים בולטים" שייך לדרגות העליונות — אל תשמיט אותו.
-
-דרישות ברזל — שחקנים ואזכורים (אילוץ מרכזי ללא פשרות!):
-• חובה מוחלטת להזכיר את כל ${tonight.length} השחקנים בשמם המלא: ${tonight.map(p => p.name).join(', ')}!
-  אסור בשום אופן להשמיט אף שחקן — כולם שיחקו הערב, וכולם חייבים להופיע בסיכום!
-  מי שסיים גבוה או נמוך במיוחד מקבל יותר מאזכור חולף, ומי שבאמצע משתלב עם תוצאתו או חלקו במשחק.
-  בצע בדיקה עצמית לפני סיום לוודא שאין אף שחקן מהרשימה שהושמט!
-• מבחן התחזית: אם מופיע נתון תחת "🎯 מבחן התחזית מול המציאות", מותר (ובסגנונות המתאימים אף מומלץ) לשלב משפט שנון קצר (עקיצה על פספוס מהדהד של הבינה או מחמאה על פגיעה מדויקת), תוך שמירה על הומור וזרימה טבעית של הסיפור.
-• המארח כשחקן פוקר מן המניין: אם אחד המשתתפים אירח את המשחק הערב${payload.location ? ` (אצל ${payload.location})` : ''}, התייחס אליו בסיכום כשחקן פוקר מלא על פי תוצאתו (רווח/הפסד, קניות, מהלכים והשפעה על הטבלה) בדיוק כמו שאר השחקנים! אסור להסתפק בציון עובדת היותו המארח כסיכום של חלקו במשחק.
-
-מבנה ואורך:
-- 3 פסקאות (שורה ריקה ביניהן), 140-190 מילים סה״כ${periodEndingLines.length > 0 ? ` — ובנוסף הפסקאות התקופתיות` : ''}
-- עובדות משתלבות בתוך המשפט, לא כרשימה ולא כסוגריים
-- סיים בפאנץ׳ליין או עקיצה שנשענת על משהו ספציפי מהערב — לא סיסמה כללית
-
-דיוק (קריטי — חובה 100% דיוק עובדתי, בלי שום המצאה או ניפוח):
-- כל מספר, רצף, שיא ודירוג מגיע ישירות מהנתונים למעלה. אם זה לא שם — זה לא קרה
-- עקיפה או שינוי מיקום נטענים רק אם הם מופיעים ב"שינויים בטבלה"
-- שבירת והשוואת שיאים: מותר לטעון שנשבר או הושווה שיא אך ורק אם הוא מופיע תחת "🏆 שיאים שנשברו הערב". אם פריט לא מופיע שם, הוא אינו שיא ואסור בהחלט לכנותו שיא
-- רצפים בולטים: פריטים תחת "רצפים בולטים" הם רצפים פעילים בלבד (ולא שיאים!). שים לב להשוואה המופיעה לצדם לשיא האישי ולשיא הקבוצתי — ציין את הרצף הפעיל כפי שהוא, ומותר לציין את המרחק שלו משיאו האישי, אך אסור בשום אופן לטעון שזהו שיא אישי או שיא כל הזמנים
-- לכל שיא יש היקף ותקופה מדויקים:
-  * היקף: "שיא אישי" = הטוב ביותר של השחקן עצמו; "שיא קבוצתי" = הטוב ביותר בתולדות הקבוצה. לעולם אל תבלבל ביניהם
-  * תקופה: "בחציון" = במחצית הנוכחית; "בעונה" = בשנה הנוכחית; "בכל הזמנים" = בהיסטוריה המלאה. ציין תמיד את התקופה המדויקת של השיא ואת השיא הקודם אם נמסר
-- מילות הפלאה ("מדהים", "אדיר", "מטורף", "פנומנלי") רק לנתון שבאמת חורג. 3 נצחונות ברצף או ניצחון של 70 שקלים הם נתון טוב, לא מדהים
-- תכונות שחקנים: לכל היותר אזכור קצר אחד, ורק אם הוא באמת מוסיף. ברוב הסיכומים עדיף בלעדיו
-- בספק — השמט. קצר ומדויק עדיף על ארוך עם המצאות
-
-כתיבה:
-- מספרים בספרות: "180 שקלים", "78%", "מקום 7"
-- כל תואר לשחקן ייחודי — בלי לחזור על אותו כינוי פעמיים
-- ${tonight.length > 6 ? 'הרבה שחקנים, אז שמור על תנועה: אל תיפול לרצף של "X עשה כך, Y עשה כך, Z עשה כך"' : 'מעט שחקנים, אז אפשר להעמיק בכל אחד'}
-
-כתוב את הסיכום.`;
+⚖️ דיוק ועברית:
+• עובדות מהנתונים למעלה בלבד: עקיפות נטענות רק לפי "שינויים בטבלה"; פריטים תחת "רצפים בולטים" הם רצפים פעילים (לא שיאים, אלא אם צוין אחרת); לכל שיא ציין היקף ותקופה מדויקים (אישי מול קבוצתי; חציוני / עונתי / כל הזמנים).
+• תכונות שחקנים (אם סופקו): לכל היותר אזכור קצר אחד שבאמת מוסיף; שמור סופרלטיבים לנתונים חריגים באמת.
+• מספרים בספרות ("180 שקלים", "78%", "מקום 7"), בלי לחזור על אותו כינוי פעמיים.`;
 
   const result = await callWithFallback({
     prompt,
@@ -3819,9 +3968,7 @@ ${tonightLines}${drama}
   const result = await callWithFallback({
     prompt,
     apiKey,
-    temperature: 0.85,
     maxOutputTokens: 4096,
-    topP: 0.95,
     responseMimeType: 'application/json',
     label: 'Comic script',
   });
@@ -3846,15 +3993,15 @@ ${tonightLines}${drama}
     characters: Array.isArray(p.characters) ? p.characters.map(String).slice(0, 6) : [],
     bubbles: Array.isArray(p.bubbles)
       ? p.bubbles
-          .filter(b => b && typeof b.text === 'string' && b.text.trim().length > 0)
-          .slice(0, 2)
-          .map(b => ({
-            speaker: String(b.speaker || 'narrator').trim(),
-            text: String(b.text).trim().slice(0, 60),
-            type: (['speech', 'thought', 'shout', 'caption'].includes(b.type as string)
-              ? b.type
-              : 'speech') as ComicPanel['bubbles'][number]['type'],
-          }))
+        .filter(b => b && typeof b.text === 'string' && b.text.trim().length > 0)
+        .slice(0, 2)
+        .map(b => ({
+          speaker: String(b.speaker || 'narrator').trim(),
+          text: String(b.text).trim().slice(0, 60),
+          type: (['speech', 'thought', 'shout', 'caption'].includes(b.type as string)
+            ? b.type
+            : 'speech') as ComicPanel['bubbles'][number]['type'],
+        }))
       : [],
   }));
 
@@ -4445,7 +4592,12 @@ export const generatePlayerChronicle = async (
     ];
     if (p.currentStreak !== 0)
       parts.push(`רצף: ${p.currentStreak > 0 ? p.currentStreak + ' נצחונות' : Math.abs(p.currentStreak) + ' הפסדים'}`);
-    parts.push(`שיא: \u200E+${Math.round(p.biggestWin)}, שפל: ${Math.round(p.biggestLoss)}`);
+    const spread = Math.round(p.biggestWin - p.biggestLoss);
+    const volatilityTag = p.gamesPlayed >= 6
+      ? (spread >= 500 ? 'רכבת הרים (תנודתי מאוד)' : spread <= 220 ? 'סולידי ויציב' : '')
+      : '';
+    if (volatilityTag) parts.push(`סגנון תנודתיות: ${volatilityTag}`);
+    parts.push(`תוצאה שיא ב-${periodLabel}: \u200E+${Math.round(p.biggestWin)}, שפל ב-${periodLabel}: ${Math.round(p.biggestLoss)}`);
     if (p.avgRebuysPerGame != null)
       parts.push(`קניות בממוצע: ${p.avgRebuysPerGame.toFixed(1)}`);
     if (p.daysSinceLastGame > 10)
@@ -4466,8 +4618,8 @@ export const generatePlayerChronicle = async (
   ];
   const style = styles[Math.floor(Math.random() * styles.length)];
 
-  const prompt = `אתה כותב פרופיל אישי קצר לכל שחקן בליגת פוקר בין חברים. הפרופילים יוצגו בדף הסטטיסטיקה.
-💰 כל הסכומים בשקלים (₪). כשאתה מזכיר סכומים בטקסט, כתוב "שקל/שקלים" — זה כסף אמיתי, לא נקודות.
+  const prompt = `אתה כותב פרופיל אישי קצר לכל שחקן בליגת פוקר בין חברים (מוצג בדף הסטטיסטיקה).
+💰 כל הסכומים בשקלים (₪) — כתוב "שקל/שקלים" ליד סכומים.
 
 🎨 סגנון: ${style.name}
 ${style.desc}
@@ -4477,37 +4629,21 @@ ${style.desc}
 📊 נתוני השחקנים (מדורגים לפי רווח):
 ${playerLines}${milestones.length > 0 ? `
 
-🏆 אבני דרך ואירועים בולטים בתקופה:
+🏆 אבני דרך בתקופה:
 ${milestones.join('\n')}` : ''}${buildTraitBlock(players.map(p => p.name))}
-✍️ כללי כתיבה:
-- כתוב פסקה אחת (2-4 משפטים) לכל שחקן
-- עברית טבעית, זורמת, מעניינת — לא רובוטית, לא טמפלייט
-- השווה בין שחקנים! ("בזמן ש-X שולט, Y מנסה להחזיר")
-- שלב נתונים אמיתיים (מספרים, רצפים, דירוגים) בצורה טבעית
-- אם שחקן נעדר — ציין את זה בהקשר הסיפור
-- אם יש פער בין דירוג התקופה לכל הזמנים — זה מעניין, ציין
-- כל שחקן צריך להרגיש ייחודי — אל תחזור על אותו מבנה
-- אל תתחיל 2 פרופילים באותו אופן
-- אם יש אבני דרך רלוונטיות לשחקן — שלב אותן בסיפור בצורה טבעית
 
-⚠️ דיוק עובדתי (חובה מוחלטת):
-- כל מספר, דירוג, רצף ותוצאה חייבים להגיע מהנתונים שלמעלה בלבד
-- אל תמציא עובדות. אם סופקו תכונות שחקנים — שלב לכל היותר אזכור אחד קצר, ורק אם זה באמת מוסיף לפרופיל. לרוב עדיף לבנות סביב הנתונים הסטטיסטיים בלבד
-- אם לא בטוח — השמט. עדיף קצר ומדויק מאשר ארוך עם המצאות
+✍️ כללי כתיבה ודיוק:
+• כתוב פסקה אחת (2–4 משפטים) לכל שחקן בעברית טבעית, חיה וייחודית — גוון בפתיחות ובמבנה המשפטים בין שחקן לשחקן.
+• התמקד בסיפור האישי של כל שחקן: מומנטום ופורמה אחרונה, קצב קניות/סגנון, היעדרות, אבני דרך, או הפער המעניין בין דירוג התקופה לדירוג כל הזמנים. הימנע מהשוואות חוזרות של "X מוביל על Y".
+• דיוק עובדתי: כל מספר, דירוג ורצף מהנתונים למעלה בלבד (תוצאת שיא/שפל שייכת לתקופה "${periodLabel}"); שחקן עם משחק בודד מקבל התייחסות קצרה ופרופורציונלית; תכונות שחקנים נכנסות לכל היותר כתבלין קצר כשבאמת תורמות.
 
-📤 פורמט הפלט:
-כתוב כל פרופיל בשורה נפרדת בפורמט:
-PLAYER_ID:::הטקסט של הפרופיל
-
-דוגמה (לא להעתיק — רק פורמט):
-abc123:::בזמן שכולם מחפשים את הנוסחה, הוא כבר מצא אותה. 3 נצחונות מתוך 5, ממוצע +85, ומקום ראשון שלא מפתיע אף אחד.
-
-כתוב את הפרופילים.`;
+📤 פורמט הפלט (שורה נפרדת לכל שחקן):
+PLAYER_ID:::הטקסט של הפרופיל`;
 
   const result = await callWithFallback({
     prompt,
     apiKey,
-    maxOutputTokens: 4096,
+    maxOutputTokens: 8192,
     label: 'Chronicle',
   });
 
@@ -4579,16 +4715,17 @@ export const generateGraphInsights = async (
     ];
     if (i < sorted.length - 1) {
       const gap = Math.round(p.totalProfit - sorted[i + 1].totalProfit);
-      parts.push(`פער מהבא: ${gap}`);
-    }
-    if (i > 0) {
-      const gapAbove = Math.round(sorted[i - 1].totalProfit - p.totalProfit);
-      parts.push(`פער מלמעלה: ${gapAbove}`);
+      if (gap <= 100) parts.push(`צמוד לבא: ${gap}`);
     }
     if (p.currentStreak !== 0) {
       parts.push(`רצף: ${p.currentStreak > 0 ? p.currentStreak + ' נצחונות' : Math.abs(p.currentStreak) + ' הפסדים'}`);
     }
-    parts.push(`שיא: \u200E+${Math.round(p.biggestWin)}, שפל: ${Math.round(p.biggestLoss)}`);
+    const gSpread = Math.round(p.biggestWin - p.biggestLoss);
+    if (p.gamesPlayed >= 6) {
+      if (gSpread >= 500) parts.push('תנודתי מאוד');
+      else if (gSpread <= 220) parts.push('סולידי');
+    }
+    parts.push(`תוצאה שיא: \u200E+${Math.round(p.biggestWin)}, שפל: ${Math.round(p.biggestLoss)}`);
     if (p.longestWinStreak >= 3) parts.push(`שיא רצף נצחונות: ${p.longestWinStreak}`);
     if (p.longestLossStreak >= 3) parts.push(`שיא רצף הפסדים: ${p.longestLossStreak}`);
     return parts.join(' | ');
@@ -4603,29 +4740,21 @@ export const generateGraphInsights = async (
   ];
   const style = styles[Math.floor(Math.random() * styles.length)];
 
-  const prompt = `אתה ${style}. כתוב פסקה אחת רציפה בעברית (60-120 מילים) שמספרת את סיפור הקבוצה בתקופת "${periodLabel}".
-💰 כל הסכומים בשקלים (₪). כשאתה מזכיר סכומים בטקסט, כתוב "שקל/שקלים" — זה כסף אמיתי, לא נקודות.
+  const prompt = `אתה ${style}. כתוב פסקה אחת קולחת בעברית (90–140 מילים) שמספרת את סיפור הקבוצה בתקופת "${periodLabel}".
+💰 כל הסכומים בשקלים (₪) — כתוב "שקל/שקלים" ליד סכומים.
 
 📊 טבלת השחקנים (${totalGames} משחקים${isEarlyPeriod ? ', התקופה רק התחילה' : ''}):
 ${playerLines}${trendContext ? `\n\n📈 מגמות וקשרים שנמצאו בגרף:\n${trendContext}` : ''}
 ${buildTraitBlock(sorted.map(p => p.playerName))}
 ✍️ מה לכלול:
-- מגמות והסברים: מי שולט? מי עולה או נופל? שלב את נקודות המפנה והקשרים מהגרף (למשל הצלבות בין שחקנים) כשזה רלוונטי
-- יריבויות ומרדפים: מי רודף את מי בטבלה? מהם הפערים?
-- מומנטום: מי ברצף חם ומי בקרח? מי שובר שיאים?
-- תחזית/ניחוש: מה צפוי בהמשך? מי יפתיע?
-- הזכר כמה שיותר שחקנים בשמם
-- שחקן ששיחק משחק בודד בכל השנה/התקופה (אלא אם רשם שיא מועדון היסטורי יוצא דופן כמו טופ 3 בכל הזמנים) — אין להזכיר אותו או לכתוב עליו שום משפט! התמקד בשחקנים הקבועים הפעילים בלבד
+• התמקד בסיפור הגרף: מגמות, נקודות מפנה, הצלבות ומומנטום — מי עולה, מי מתאושש, ומי ברצף חם או קר.
+• שלב את השחקנים הפעילים הקבועים בצורה טבעית, והזכר מאבק צמוד רק כשיש באמת קרב הדוק (פער קטן) או מהפך בגרף.
+• סיים במבט חד קדימה: מה צפוי בהמשך התקופה.
 
-⚠️ כללים:
-- פסקה אחת זורמת, לא רשימה עם נקודות
-- כל מספר, רצף ודירוג חייבים להגיע מהנתונים שלמעלה בלבד
-- אל תמציא עובדות. אם סופקו תכונות שחקנים — שלב לכל היותר אזכור אחד קצר ורק אם זה באמת תורם. לרוב עדיף לבנות סביב הנתונים בלבד
-- "רווח כולל" = סך כל הרווח של השחקן. "פער" = ההפרש בין שני שחקנים סמוכים בטבלה. אלו מספרים שונים! אל תבלבל ביניהם
-- כשמציין פער בטבלה, השתמש במספר מ"פער מהבא" או "פער מלמעלה", לא מהרווח הכולל
-- אם לא בטוח — השמט${isEarlyPeriod ? '\n- התקופה רק התחילה, היזהר ממסקנות גורפות' : ''}
-
-כתוב את הפסקה.`;
+⚖️ כללים:
+• פסקה אחת זורמת (ללא רשימות או כוכביות), דיוק מוחלט מהנתונים למעלה.
+• אל תזכיר שחקן עם משחק בודד בלבד (אלא אם קבע שיא מועדון היסטורי); הבחן בין "רווח כולל" ל"פער" צמוד.
+• תכונות שחקנים (אם סופקו): לכל היותר אזכור קצר אחד שבאמת תורם.${isEarlyPeriod ? '\n• התקופה רק התחילה, היזהר ממסקנות גורפות.' : ''}`;
 
   const result = await callWithFallback({
     prompt,
@@ -4768,7 +4897,7 @@ export const generateLiveGameTTSPool = async (
   const prompt = `אתה כותב יצירתי לאפליקציית פוקר. המשימה: ליצור בנק משפטים קצרים בעברית מושלמת להקראה קולית (TTS) בערב פוקר חי.
 💰 כל הסכומים בשקלים. כשאתה מזכיר סכומים, כתוב "שקל/שקלים" — זה כסף אמיתי, לא נקודות.
 
-הדרישה המרכזית: כל משפט חייב להיות ספציפי לשחקן ולמצב. אסורים משפטים גנריים שאפשר להגיד על כל אחד. עדיפות ראשונה (לפחות 90% מהמשפטים): נתונים סטטיסטיים אמיתיים מהמשחקים — אחוז נצחונות, רווח/הפסד כולל, רצפים, שיאים, ממוצע קניות, מספר משחקים, תוצאת משחק אחרון, דירוג בטבלה, פער מהשחקן שמעליו/מתחתיו. העדף תמיד נתונים שמשתנים בין משחקים (רצף נוכחי, תוצאה אחרונה, דירוג נוכחי) על פני נתונים קבועים (סה"כ משחקים, אחוז נצחונות כללי). עדיפות שנייה (אופציונלית, מקסימום 10%): עובדה אישית אחת בלבד — ורק עבור שחקנים שהוצגה עבורם תכונה במפורש למעלה. לשחקנים בלי תכונות שהוצגו, אסור לחלוטין לשלב עובדות אישיות (אל תמציא, אל תנחש). אם בכלל לא הוצגו תכונות הערב — בנה הכל על נתוני המשחקים. עובדה אישית היא תבלין נדיר ולא חובה.
+הדרישה המרכזית: כל משפט חייב להיות ספציפי לשחקן ולמצב (ללא משפטים גנריים). בסס כ-90% מהמשפטים על נתוני משחקים דינמיים (רצף נוכחי, תוצאה אחרונה, דירוג, ממוצע קניות, שיאים, אימון), ושמור תכונות אישיות שהוצגו למעלה כתבלין נדיר (עד ~10% — ולשחקן בלי תכונות אל תמציא עובדות אישיות).
 
 ═══ נתוני השחקנים ═══
 ${playerDataLines}
@@ -4881,8 +5010,6 @@ ${rivalryPairs.length > 0 ? `\n═══ קשרים ═══\n${rivalryPairs.ma
     const result = await callWithFallback({
       prompt,
       apiKey,
-      temperature: 0.85,
-      topP: 0.95,
       maxOutputTokens: 16384,
       responseMimeType: 'application/json',
       label: 'TTS Pool',
@@ -5162,13 +5289,13 @@ export interface CountChipsFromPhotoInput {
    *  during the transition; new code should prefer the new phases. */
   onProgress?: (info: {
     phase:
-      | 'detecting-stacks'
-      | 'calibrating'
-      | 'counting-stacks'
-      | 'reconciling-totals'
-      | 'attempting'
-      | 'success'
-      | 'failed';
+    | 'detecting-stacks'
+    | 'calibrating'
+    | 'counting-stacks'
+    | 'reconciling-totals'
+    | 'attempting'
+    | 'success'
+    | 'failed';
     model: string;
     modelDisplay: string;
     attempt: number;
@@ -6152,38 +6279,29 @@ ${storiesLines.length > 0 ? `סיפורי מפתח ותנודות:\n${storiesLin
 ${awardsLines.length > 0 ? `תארים נוספים:\n${awardsLines.join('\n')}\n` : ''}
 ${buildTraitBlock(recap.allRanked.map(p => p.playerName))}
 
-הנחיית חובה לגבי השחקנים:
-עליך לשזור בתוך הטור התייחסות לכל אחד משחקני המועדון הקבועים ברשימה לעיל:
-- שחקן שרשם הצלחה / טיפס בדירוג: פרגן על המשמעת, הדיוק או האומץ בקופות המפתח.
-- שחקן שחווה תקופה קשה / הפסדים / נסוג בדירוג: תן ביקורת ספורטיבית בונה ועקיצה חברית על הרדיפה אחרי קופות או ואריאנס קשוח.
-- שחקן קבוע שנעדר (0 משחקים): ציין את חסרונו סביב השולחן ("הפגרה של X") ומי ניצל את היעדרו.
-
-דגש מיוחד על ליכטר ואייל (במידה ובטעם טוב — ללא השתלטות על הטור!):
-ליכטר ואייל עוקבים באדיקות אחרי התחזיות וסיכומי התקופה באפליקציה. שלב עבורם משפט או אבחנה אישית חדה ומעניינת (קצב האקשן של אייל, הטקטיקה המחושבת של ליכטר), אך עשה זאת בטעם טוב, בטבעיות ובפרופורציה מלאה — אסור שהטור ישתלט עליהם או יהפוך למוקד הבלעדי! הטור חייב להעניק במה מאוזנת לכלל שחקני המועדון הקבועים.
-
-כלל ברזל קריטי — שחקנים מזדמנים לעומת אורחים פעילים:
-1. שחקן או אורח ששיחק משחק בודד בכל השנה (הופעת אורח חד-פעמית) — אין להזכיר אותו או לכתוב עליו שום משפט בטור הפרשנות, אלא אם שבר שיא מועדון היסטורי (טופ 3 בכל הזמנים).
-2. אם מדובר באורח שהגיע למספר משחקים משמעותי בתקופה או בשנה (נוכחות פעילה) — רשאי להיכלל בפרשנות על בסיס ביצועיו ומספר המופעים שלו.
-3. הגורם המשמעותי ביותר הוא מספר המופעים (נוכחות בשולחן), ואחריו סוג השחקן (עדיפות לשחקנים הקבועים).
-
-מבנה הטור (3 פסקאות קולעות, 120-160 מילים סה"כ):
-1. דינמיקה סביב השולחן וסגנונות משחק: נתח את ההתנגשות בין הסגנונות — מי שיחק משוחרר ואגרסיבי ומשך אש, מי שמר על סבלנות ברזל, מי ייצר אקשן ודחף קופות.
-2. פסיכולוגיה, מאבקי יוקרה ואגו: הלחץ המנטלי על מובילי הטבלה, היריבויות האישיות המרתקות בין השחקנים, ומי שיחק תחת לחץ או שחרר רסן.
-3. מבט טקטי ותחזית מפתיעה קדימה: טיפ חד או עקיצה שנונה לשחקנים בתקופה קשה כדי לצאת מהמשבר, אזהרה למובילים לא להירדם בשמירה, ותחזית מפתיעה לערבים הקרובים.
-
-כללי סגנון:
-- עברית טבעית, חיה, שנונה, עם הומור פוקר פנימי ועקיצות חבריות בטוב טעם.
-- ללא כותרות, ללא מספרי סעיפים, ללא כוכביות או רשימות נקודות.
-- בשום אופן לא להזכיר גודל קופות.`;
+הנחיות:
+• שלב בטבעיות את כל השחקנים הקבועים הפעילים ברשימה (הצלחות, משמעת, תנודתיות, קאמבקים, היעדרויות), ושלב אבחנה אישית מתוך תכונות השחקנים רק כשהיא באמת מוסיפה תבלין חד (בלי להשתלט על הטור).
+• התעלם משחקן מזדמן ששיחק משחק בודד בכל השנה (אלא אם קבע שיא מועדון היסטורי בטופ 3 כל הזמנים).
+• מבנה (3 פסקאות קולעות, 130–170 מילים סה״כ):
+  1. דינמיקה וסגנונות משחק: התנגשות הסגנונות בשולחן (מי ייצר אקשן, מי שמר על סבלנות ברזל).
+  2. פסיכולוגיה ואגו: הלחץ על המובילים, מאבקי יוקרה ומי שחרר רסן.
+  3. מבט טקטי קדימה: טיפ חד או עקיצה חברית לשחקנים בתקופה קשה, אזהרה למובילים, והימור מפתיע להמשך.
+• עברית חיה ושנונה, ללא כותרות, מספור, כוכביות או אזכור גודל קופות.`;
 
   const result = await callWithFallback({
     prompt,
     apiKey,
-    maxOutputTokens: 4096,
+    maxOutputTokens: 8192,
     label: `Period Recap (${recap.shortLabel})`,
   });
 
-  return { text: result.text.trim(), model: result.model };
+  const cleaned = result.text
+    .replace(/\*\*/g, '')
+    .replace(/\*/g, '')
+    .replace(/^#{1,3}\s+/gm, '')
+    .trim();
+
+  return { text: cleaned, model: result.model };
 };
 
 // ─── Period Outlook (Forward-Looking Preview) AI Narrative ───────────────────
@@ -6219,9 +6337,46 @@ export const generatePeriodOutlookAI = async (outlook: {
       ? `אירוע שיא: חודש ${outlook.monthName} הוא חודש נעילת ${outlook.halfLabel}! בסוף החודש יוכתר רשמית אלוף החציון וייסגר הפודיום.`
       : `חודש ${outlook.monthName} יוצא לדרך עם כ-${outlook.expectedGameNightsCount} ערבי משחק צפויים ומאבקי מיקום פתוחים.`;
 
+  // Inject previous year / previous half summary when opening January or July
+  let openingPeriodRecap = '';
+  const monthIdx = HEBREW_MONTHS.indexOf(outlook.monthName);
+  if (monthIdx === 0 || monthIdx === 6) {
+    try {
+      const completedGames = getAllGames().filter(g => g.status === 'completed');
+      const allGPs = getAllGamePlayers();
+      const targetPrevYear = monthIdx === 0 ? outlook.year - 1 : outlook.year;
+      const prevGames = completedGames.filter(g => {
+        const d = new Date(g.date || g.createdAt);
+        if (monthIdx === 0) return d.getFullYear() === targetPrevYear;
+        return d.getFullYear() === targetPrevYear && d.getMonth() < 6;
+      });
+      if (prevGames.length >= 3) {
+        const prevIds = new Set(prevGames.map(g => g.id));
+        const byPlayer = new Map<string, { name: string; profit: number; games: number }>();
+        for (const gp of allGPs) {
+          if (!prevIds.has(gp.gameId)) continue;
+          const cur = byPlayer.get(gp.playerId) || { name: gp.playerName, profit: 0, games: 0 };
+          cur.profit += gp.profit;
+          cur.games += 1;
+          byPlayer.set(gp.playerId, cur);
+        }
+        const top3 = [...byPlayer.values()]
+          .filter(x => x.games >= 3)
+          .sort((a, b) => b.profit - a.profit)
+          .slice(0, 3)
+          .map((x, i) => `${i + 1}. ${x.name} (${x.profit >= 0 ? '+' : ''}₪${Math.round(x.profit)})`)
+          .join(', ');
+        if (top3) {
+          const prevTitle = monthIdx === 0 ? `עונת ${targetPrevYear}` : formatHebrewHalf(1, targetPrevYear);
+          openingPeriodRecap = `\n🏆 סיכום ${prevTitle} שנסגרה (${prevGames.length} משחקים) — אלוף ופודיום: ${top3}\n`;
+        }
+      }
+    } catch { /* non-blocking */ }
+  }
+
   const prompt = `אתה פרשן הפוקר הבכיר של מועדון חברים ישראלי. כתוב טור פתיחה ותחזית אסטרטגית, שנונה ודרמטית עבור "${outlook.title}" (${outlook.shortLabel}).
 
-${finaleContext}
+${finaleContext}${openingPeriodRecap}
 ${isLive ? `\n⏱️ החודש כבר בעיצומו! כתוב את הטור כפרשנות אמצע-חודש על מה שכבר קרה ועל מה שנשאר — לא כאילו החודש עוד לא התחיל. הטבלאות והפערים שלהלן כבר כוללים את המשחקים ששוחקו החודש. מה קרה החודש עד כה:\n${monthSoFarLines!.join('\n')}\n` : ''}
 
 דגש קריטי: הקוראים כבר רואים מולם את כרטיסי המספרים, פערי העקיפות ורשימת היעדים.
@@ -6236,22 +6391,27 @@ ${milestonesLines.length > 0 ? `שיאים ואבני דרך בהישג יד ה�
 ${buildTraitBlock(outlook.allPlayerNames)}
 
 הנחיות כתיבה:
-1. התייחסות רחבה ומאוזנת לשחקנים הקבועים — שלב בטבעיות את המובילים, הדולקים אחריהם, ושחקנים שמחפשים מהפך חיובי או שבירת שיא.
-2. שלב קריצה אישית חדה ובטעם טוב גם לליכטר ולאייל (בפרופורציה וללא השתלטות על הטור).
-3. מבנה הטור (2–3 פסקאות קולעות, כ-110–145 מילים סה"כ):
+1. התייחסות רחבה ומאוזנת לשחקנים הקבועים — שלב בטבעיות את המובילים, הדולקים אחריהם, ושחקנים שמחפשים מהפך חיובי או שבירת שיא, והיעזר בתכונות השחקנים כתבלין טבעי כשזה מוסיף.
+2. מבנה הטור (2–3 פסקאות קולעות, כ-120–155 מילים סה"כ):
    - פסקה 1: אווירת הכניסה לחודש ${outlook.monthName}${outlook.isHalfFinale ? ' והמתח של חודש ההכרעה' : ''}, המאבק על הפסגה והלחץ על המובילים.
    - פסקה 2: הקרבות הצמודים בשיפולי הפודיום, המרדפים בטבלת העונה/כל הזמנים ואבני הדרך האישיות שעל הפרק.
    - פסקה 3: הימור הפרשן — מי עשוי להפתיע ולגנוב את ההצגה החודש, וטיפ טקטי חד לחבר'ה לפני שהקלפים מחולקים.
-4. סגנון: עברית חיה, קולחת, הומור פוקר חברי, ללא כותרות, ללא מספרי סעיפים וללא כוכביות.`;
+3. סגנון: עברית חיה, קולחת, הומור פוקר חברי, ללא כותרות, מספור או כוכביות.`;
 
   const result = await callWithFallback({
     prompt,
     apiKey,
-    maxOutputTokens: 4096,
+    maxOutputTokens: 8192,
     label: `Period Outlook (${outlook.shortLabel})`,
   });
 
-  return { text: result.text.trim(), model: result.model };
+  const cleaned = result.text
+    .replace(/\*\*/g, '')
+    .replace(/\*/g, '')
+    .replace(/^#{1,3}\s+/gm, '')
+    .trim();
+
+  return { text: cleaned, model: result.model };
 };
 
 

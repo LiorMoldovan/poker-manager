@@ -18,33 +18,23 @@ import type { TranslationKey } from '../i18n/translations';
 // ──────────────────────────────────────────────────────────────────────
 
 // Creative long-form generation: forecasts, summaries, chronicles,
-// graph insights — the output members actually read. Newest GA Flash,
-// free tier. Promoted in v6.28.0 from gemini-3-flash-preview (a
-// December-2025 preview) on the straightforward theory that the newest
-// generally-available model writes better; the chain below means a bad
-// bet costs one wasted call, not an outage.
-//
-// Note this is a "short-term availability" release: Google may retire it
-// 45 days after a successor ships. That used to be a reason to avoid it,
-// because we'd find out from a 404 in production. Two things changed —
-// callWithFallback treats 404 as "try the next model", so retirement
-// degrades silently to the slot below, and the Settings model checker
-// now surfaces it explicitly.
-export const TEXT_PRIMARY = 'gemini-3.8-flash';
+// graph insights — the output members actually read. Newest GA general-purpose
+// model, available on the Free Tier, and cuts fabricated claims by >5x vs 3.8 Flash.
+export const TEXT_PRIMARY = 'gemini-4-hydrogen';
 
-// Direct resilient fallback: known-good against Hebrew poker prompts,
-// fast response times (10-14s), and unaffected by 3.5 outage.
-export const TEXT_SECONDARY = 'gemini-3-flash-preview';
+// Direct resilient fallback: previous primary (3.8 Flash GA), fast and proven
+// against Hebrew poker prompts.
+export const TEXT_SECONDARY = 'gemini-3.8-flash';
 
 // Independent TPU cluster fallback (2.5 family): rock-solid, separate quota pool,
 // answers in ~6s even when the entire 3.x cluster is under peak-hour demand.
 export const TEXT_FALLBACK_25 = 'gemini-2.5-flash-lite';
 
-// Full 2.5 Flash fallback
-export const TEXT_FALLBACK_PREVIEW = 'gemini-2.5-flash';
+// Known-good 3.x fallback (also used for chip counting)
+export const TEXT_FALLBACK_PREVIEW = 'gemini-3-flash-preview';
 
-// Last-ditch lightweight 3.x fallback.
-export const TEXT_FALLBACK_LITE = 'gemini-3.1-flash-lite';
+// Last-ditch 2.5 Flash fallback.
+export const TEXT_FALLBACK_LITE = 'gemini-2.5-flash';
 
 // Chip counting from a photo. Deliberately a single model with no
 // fallback: v6.4.1 removed gemini-2.5-flash from this chain after

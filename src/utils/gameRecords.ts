@@ -1,7 +1,7 @@
 import { Game, GamePlayer, Player } from '../types';
 
 export interface DetectedRecord {
-  type: 'win_streak' | 'loss_streak' | 'best_win' | 'worst_loss' | 'max_rebuys' | 'pot';
+  type: 'win_streak' | 'loss_streak' | 'best_win' | 'worst_loss' | 'max_rebuys' | 'pot' | 'cumulative_profit';
   scope: 'all_time' | 'year' | 'period';
   scopeLabel: string;
   entity: 'group' | 'personal';
@@ -703,6 +703,145 @@ export function detectGameNightRecords(params: {
           emoji: '📛',
           label: 'שיא אישי כל הזמנים — קניות',
           detail: `${tp.playerName} עם שיא אישי של ${tp.rebuys} קניות! (השיא הקודם שלו: ${pMaxRebuysAllTime})`,
+          priority: 2,
+        });
+      }
+    }
+
+    // --- Cumulative Half-Year & Annual Profit Records (crossed tonight) ---
+    if (tp.profit > 0) {
+      const gameHalf = gameDate.getMonth() < 6 ? 1 : 2;
+      const prevHalfKey = `${gameYear}-H${gameHalf}`;
+      const prevYearKey = `${gameYear}`;
+
+      // Group all previous completed games by half-year and by year
+      const gameDateById = new Map<string, Date>();
+      for (const g of allCompletedPrev) {
+        gameDateById.set(g.id, new Date(g.date || g.createdAt));
+      }
+
+      const personalHalfTotals = new Map<string, { profit: number; games: number }>();
+      const personalYearTotals = new Map<string, { profit: number; games: number }>();
+      const clubHalfTotals = new Map<string, { profit: number; games: number; playerName: string }>();
+      const clubYearTotals = new Map<string, { profit: number; games: number; playerName: string }>();
+
+      for (const gp of allPrevGP) {
+        const d = gameDateById.get(gp.gameId);
+        if (!d) continue;
+        const y = d.getFullYear();
+        const h = d.getMonth() < 6 ? 1 : 2;
+        const hKey = `${y}-H${h}`;
+        const yKey = `${y}`;
+
+        if (gp.playerId === tp.playerId) {
+          const ph = personalHalfTotals.get(hKey) || { profit: 0, games: 0 };
+          ph.profit += gp.profit;
+          ph.games += 1;
+          personalHalfTotals.set(hKey, ph);
+
+          const py = personalYearTotals.get(yKey) || { profit: 0, games: 0 };
+          py.profit += gp.profit;
+          py.games += 1;
+          personalYearTotals.set(yKey, py);
+        }
+
+        const chKey = `${gp.playerId}|${hKey}`;
+        const ch = clubHalfTotals.get(chKey) || { profit: 0, games: 0, playerName: gp.playerName };
+        ch.profit += gp.profit;
+        ch.games += 1;
+        clubHalfTotals.set(chKey, ch);
+
+        const cyKey = `${gp.playerId}|${yKey}`;
+        const cy = clubYearTotals.get(cyKey) || { profit: 0, games: 0, playerName: gp.playerName };
+        cy.profit += gp.profit;
+        cy.games += 1;
+        clubYearTotals.set(cyKey, cy);
+      }
+
+      const curHalfBefore = personalHalfTotals.get(prevHalfKey)?.profit ?? 0;
+      const curHalfAfter = curHalfBefore + tp.profit;
+      const curHalfGames = (personalHalfTotals.get(prevHalfKey)?.games ?? 0) + 1;
+
+      const curYearBefore = personalYearTotals.get(prevYearKey)?.profit ?? 0;
+      const curYearAfter = curYearBefore + tp.profit;
+      const curYearGames = (personalYearTotals.get(prevYearKey)?.games ?? 0) + 1;
+
+      // Best prior half-year (excluding current half)
+      let prevPersonalBestHalf = 0;
+      for (const [k, v] of personalHalfTotals) {
+        if (k !== prevHalfKey && v.games >= 3 && v.profit > prevPersonalBestHalf) prevPersonalBestHalf = v.profit;
+      }
+      let clubBestHalf = 0;
+      let clubBestHalfHolder = '';
+      for (const [k, v] of clubHalfTotals) {
+        if (!k.endsWith(`|${prevHalfKey}`) && v.games >= 4 && v.profit > clubBestHalf) {
+          clubBestHalf = v.profit;
+          clubBestHalfHolder = v.playerName;
+        }
+      }
+
+      if (curHalfGames >= 3 && clubBestHalf > 0 && curHalfBefore <= clubBestHalf && curHalfAfter > clubBestHalf) {
+        recordsBroken.push({
+          type: 'cumulative_profit',
+          scope: 'all_time',
+          scopeLabel: 'כל הזמנים — חציון',
+          entity: 'group',
+          playerName: tp.playerName,
+          emoji: '👑',
+          label: 'שיא מועדון כל הזמנים — רווח בחציון',
+          detail: `${tp.playerName} שבר את שיא הרווח המצטבר של המועדון לחציון (${fmtNum(curHalfAfter)} ש״ח, עבר את ${fmtNum(clubBestHalf)} של ${clubBestHalfHolder})!`,
+          priority: 1,
+        });
+      } else if (curHalfGames >= 3 && prevPersonalBestHalf > 0 && curHalfBefore <= prevPersonalBestHalf && curHalfAfter > prevPersonalBestHalf) {
+        recordsBroken.push({
+          type: 'cumulative_profit',
+          scope: 'period',
+          scopeLabel: periodLabel,
+          entity: 'personal',
+          playerName: tp.playerName,
+          emoji: '🏆',
+          label: 'שיא אישי — רווח מצטבר בחציון',
+          detail: `${tp.playerName} שבר את שיא הרווח האישי שלו לחציון (${fmtNum(curHalfAfter)} ש״ח, הקודם: ${fmtNum(prevPersonalBestHalf)})!`,
+          priority: 2,
+        });
+      }
+
+      // Best prior calendar year (excluding current year)
+      let prevPersonalBestYear = 0;
+      for (const [k, v] of personalYearTotals) {
+        if (k !== prevYearKey && v.games >= 4 && v.profit > prevPersonalBestYear) prevPersonalBestYear = v.profit;
+      }
+      let clubBestYear = 0;
+      let clubBestYearHolder = '';
+      for (const [k, v] of clubYearTotals) {
+        if (!k.endsWith(`|${prevYearKey}`) && v.games >= 6 && v.profit > clubBestYear) {
+          clubBestYear = v.profit;
+          clubBestYearHolder = v.playerName;
+        }
+      }
+
+      if (curYearGames >= 4 && clubBestYear > 0 && curYearBefore <= clubBestYear && curYearAfter > clubBestYear) {
+        recordsBroken.push({
+          type: 'cumulative_profit',
+          scope: 'all_time',
+          scopeLabel: 'כל הזמנים — עונה',
+          entity: 'group',
+          playerName: tp.playerName,
+          emoji: '👑',
+          label: 'שיא מועדון כל הזמנים — רווח שנתי',
+          detail: `${tp.playerName} שבר את שיא הרווח השנתי של המועדון (${fmtNum(curYearAfter)} ש״ח, עבר את ${fmtNum(clubBestYear)} של ${clubBestYearHolder})!`,
+          priority: 1,
+        });
+      } else if (curYearGames >= 4 && prevPersonalBestYear > 0 && curYearBefore <= prevPersonalBestYear && curYearAfter > prevPersonalBestYear) {
+        recordsBroken.push({
+          type: 'cumulative_profit',
+          scope: 'year',
+          scopeLabel: `עונת ${gameYear}`,
+          entity: 'personal',
+          playerName: tp.playerName,
+          emoji: '🏆',
+          label: 'שיא אישי — רווח מצטבר שנתי',
+          detail: `${tp.playerName} שבר את שיא הרווח השנתי האישי שלו (${fmtNum(curYearAfter)} ש״ח, הקודם: ${fmtNum(prevPersonalBestYear)})!`,
           priority: 2,
         });
       }

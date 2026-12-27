@@ -45,12 +45,33 @@ self.addEventListener('push', function(event) {
 });
 
 self.addEventListener('pushsubscriptionchange', function(event) {
+  var oldEndpoint = event.oldSubscription ? event.oldSubscription.endpoint : null;
+  var subPromise = event.newSubscription
+    ? Promise.resolve(event.newSubscription)
+    : self.registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: VAPID_PUBLIC_KEY,
+      });
+
   event.waitUntil(
-    self.registration.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: VAPID_PUBLIC_KEY,
-    }).then(function() {
-      return self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    subPromise.then(function(newSub) {
+      var subJson = newSub && newSub.toJSON ? newSub.toJSON() : null;
+      var syncPromise = (oldEndpoint && subJson && subJson.endpoint && subJson.keys && subJson.keys.p256dh && subJson.keys.auth)
+        ? fetch('/api/refresh-push-subscription', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              oldEndpoint: oldEndpoint,
+              newEndpoint: subJson.endpoint,
+              keys_p256dh: subJson.keys.p256dh,
+              keys_auth: subJson.keys.auth,
+            }),
+          }).catch(function() {})
+        : Promise.resolve();
+
+      return syncPromise.then(function() {
+        return self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      });
     }).then(function(clientList) {
       for (var i = 0; i < clientList.length; i++) {
         clientList[i].postMessage({ type: 'PUSH_SUBSCRIPTION_CHANGED' });
