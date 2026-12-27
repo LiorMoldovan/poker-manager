@@ -73,9 +73,11 @@
       // blank screen forever.
       (function () {
         var RECOVERY_KEY = '__poker_pwa_recovery_attempts';
+        var REASON_KEY = '__poker_pwa_last_reason';
         var WATCHDOG_MS = 15000;
         var STATUS_OVERLAY_MS = 2500;
         var MAX_ATTEMPTS = 3;
+        var lastRuntimeError = '';
         // Extra grace re-checks the watchdog will do *while the page is
         // still loading* before it gives up and reloads. This is the fix
         // for the "slow cold start traps the user" loop: a large JS bundle
@@ -107,22 +109,37 @@
           document.body.appendChild(overlay);
         }
 
-        function showFinalFailure() {
+        function showFinalFailure(reason) {
           if (!document.body) return;
           var existing = document.getElementById('__pwa_loading_overlay');
           if (existing) existing.remove();
           var root = document.getElementById('root');
           if (!root) return;
+          var prevReason = '';
+          try { prevReason = sessionStorage.getItem(REASON_KEY) || ''; } catch (_) {}
+          var diag = [
+            'reason: ' + (reason || 'unknown'),
+            prevReason && prevReason !== reason ? 'prev: ' + prevReason : '',
+            lastRuntimeError ? 'err: ' + lastRuntimeError : '',
+            'state: ' + document.readyState + ' | online: ' + navigator.onLine
+          ].filter(Boolean).join('\n');
+          var esc = function (s) {
+            return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+          };
           root.innerHTML = '<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;padding:24px;font-family:system-ui,-apple-system,sans-serif;color:#fff;background:#0a0a0f;text-align:center;direction:rtl;">' +
             '<div style="font-size:56px;margin-bottom:16px;">🃏</div>' +
             '<div style="font-size:18px;font-weight:600;margin-bottom:8px;">הטעינה נתקעה</div>' +
             '<div style="font-size:13px;opacity:0.7;margin-bottom:20px;max-width:320px;line-height:1.5;">ניסינו לתקן זאת אוטומטית מספר פעמים. נסו לפתוח שוב את האפליקציה או לחצו כאן.</div>' +
             '<button id="__pwa_retry" style="background:#3b82f6;color:#fff;border:none;border-radius:8px;padding:12px 24px;font-size:14px;font-weight:600;cursor:pointer;">נסה שוב</button>' +
+            '<pre style="margin-top:18px;padding:10px 12px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);border-radius:8px;font-size:11px;color:#94a3b8;max-width:340px;width:100%;white-space:pre-wrap;word-break:break-all;text-align:left;direction:ltr;">' + esc(diag) + '</pre>' +
           '</div>';
           var btn = document.getElementById('__pwa_retry');
           if (btn) {
             btn.addEventListener('click', function () {
-              try { sessionStorage.removeItem(RECOVERY_KEY); } catch (_) {}
+              try {
+                sessionStorage.removeItem(RECOVERY_KEY);
+                sessionStorage.removeItem(REASON_KEY);
+              } catch (_) {}
               recover('manual-retry');
             });
           }
@@ -132,10 +149,11 @@
           var attempts = getAttempts();
           if (attempts >= MAX_ATTEMPTS) {
             console.warn('PWA boot watchdog: max attempts (' + MAX_ATTEMPTS + ') reached; showing manual retry UI.', reason);
-            showFinalFailure();
+            showFinalFailure(reason);
             return;
           }
           setAttempts(attempts + 1);
+          try { sessionStorage.setItem(REASON_KEY, String(reason || '')); } catch (_) {}
           console.warn('PWA boot watchdog: recovery attempt ' + (attempts + 1) + '/' + MAX_ATTEMPTS + ' due to:', reason);
 
           var clearOps = [];
@@ -173,8 +191,14 @@
           var target = ev.target;
           if (target && (target.tagName === 'SCRIPT' || target.tagName === 'LINK')) {
             recover('asset-load-error: ' + (target.src || target.href || target.tagName));
+          } else if (ev && ev.message) {
+            lastRuntimeError = ev.message + (ev.filename ? ' @ ' + ev.filename + ':' + ev.lineno : '');
           }
         }, true);
+        window.addEventListener('unhandledrejection', function (ev) {
+          var r = ev && ev.reason;
+          lastRuntimeError = (r && (r.message || String(r))) || 'unhandledrejection';
+        });
 
         // Trigger 3: soft loading overlay at 2.5s — visible feedback
         // that something's happening. Cleared from main.tsx as soon
